@@ -1,0 +1,147 @@
+{
+  "unlock_sequential": false,
+  "levels": [
+    {
+      "id": "reach_leo",
+      "title": "key:ch_lv1_title",
+      "desc": "key:ch_lv1_desc",
+      "config": "solar_system.json",
+      "center": "Earth",
+      "elements": [
+        {"el": "a",    "value": 6978000.0, "editable": true,  "step": 50000.0},
+        {"el": "e",    "value": 0.0,        "editable": true,  "step": 0.01},
+        {"el": "inc",  "value": 28.5,       "editable": true,  "step": 2.5},
+        {"el": "raan", "value": 0.0,        "editable": false},
+        {"el": "argp", "value": 0.0,        "editable": false},
+        {"el": "nu",   "value": 0.0,        "editable": false}
+      ],
+      "triggers": [
+        {
+          "type": "orbit",
+          "body": "Earth",
+          "elements": {"a": [7000000.0, 0.05], "e": [0.0, 0.10]},
+          "once": true,
+          "actions": [
+            {"type": "message", "pages": ["key:ch_lv1_msg1", "key:ch_lv1_msg2"]},
+            {"type": "complete"}
+          ]
+        }
+      ],
+      "rating": {
+        "stars": [
+          {"time": 0.0, "dv": 0.0},
+          {"time": 7200.0, "dv": 3000.0},
+          {"time": 14400.0, "dv": 6000.0}
+        ]
+      }
+    },
+    {
+      "id": "lunar_flyby",
+      "title": "key:ch_lv2_title",
+      "desc": "key:ch_lv2_desc",
+      "config": "solar_system.json",
+      "center": "Earth",
+      "elements": [
+        {"el": "a",    "value": 6978000.0, "editable": false},
+        {"el": "e",    "value": 0.0,        "editable": false},
+        {"el": "inc",  "value": 28.5,       "editable": true,  "step": 2.5},
+        {"el": "raan", "value": 0.0,        "editable": true,  "step": 5.0},
+        {"el": "argp", "value": 0.0,        "editable": false},
+        {"el": "nu",   "value": 0.0,        "editable": false}
+      ],
+      "triggers": [
+        {
+          "type": "soi",
+          "body": "Moon",
+          "once": true,
+          "actions": [
+            {"type": "message", "pages": ["key:ch_lv2_msg1", "key:ch_lv2_msg2"]},
+            {"type": "complete"}
+          ]
+        }
+      ],
+      "rating": {
+        "stars": [
+          {"time": 259200.0, "dv": 3200.0},
+          {"time": 432000.0, "dv": 4500.0},
+          {"time": 864000.0, "dv": 7000.0}
+        ]
+      }
+    },
+    {
+      "id": "plane_change",
+      "title": "key:ch_lv3_title",
+      "desc": "key:ch_lv3_desc",
+      "config": "solar_system.json",
+      "center": "Earth",
+      "elements": [
+        {"el": "a",    "value": 6978000.0, "editable": false},
+        {"el": "e",    "value": 0.0,        "editable": false},
+        {"el": "inc",  "value": 28.5,       "editable": true,  "step": 2.5},
+        {"el": "raan", "value": 45.0,       "editable": true,  "step": 5.0},
+        {"el": "argp", "value": 0.0,        "editable": false},
+        {"el": "nu",   "value": 0.0,        "editable": false}
+      ],
+      "triggers": [
+        {
+          "type": "orbit",
+          "body": "Earth",
+          "elements": {"inc": [60.0, 0.05]},
+          "once": true,
+          "actions": [
+            {"type": "message", "pages": ["key:ch_lv3_msg"]},
+            {"type": "complete"}
+          ]
+        },
+        {
+          "type": "dv",
+          "target": 200.0,
+          "once": false,
+          "actions": [
+            {"type": "feedback", "text": "key:ch_lv3_fb"}
+          ]
+        }
+      ],
+      "rating": {
+        "stars": [
+          {"time": 3600.0, "dv": 300.0},
+          {"time": 7200.0, "dv": 500.0},
+          {"time": 14400.0, "dv": 900.0}
+        ]
+      }
+    },
+    {
+      "id": "aerobrake",
+      "title": "key:ch_lv4_title",
+      "desc": "key:ch_lv4_desc",
+      "config": "solar_system.json",
+      "center": "Earth",
+      "elements": [
+        {"el": "a",    "value": 6978000.0, "editable": false},
+        {"el": "e",    "value": 0.0,        "editable": false},
+        {"el": "inc",  "value": 0.0,        "editable": false},
+        {"el": "raan", "value": 0.0,        "editable": false},
+        {"el": "argp", "value": 0.0,        "editable": false},
+        {"el": "nu",   "value": 0.0,        "editable": false}
+      ],
+      "triggers": [
+        {
+          "type": "alt",
+          "target": 70000.0,
+          "once": true,
+          "actions": [
+            {"type": "message", "pages": ["key:ch_lv4_msg"]},
+            {"type": "complete"}
+          ]
+        }
+      ],
+      "rating": {
+        "stars": [
+          {"time": 600.0, "dv": 0.0},
+          {"time": 1200.0, "dv": 0.0},
+          {"time": 2400.0, "dv": 0.0}
+        ]
+      }
+    }
+  ]
+}

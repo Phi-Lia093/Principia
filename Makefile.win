@@ -1,0 +1,203 @@
+# Cross-compile Principia for Windows x64 (MinGW-w64) from Linux.
+#
+# One-time setup:
+#   sudo apt install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64   (13.2)
+#   cd third_party/win
+#   curl -L -O https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
+#   curl -L -O https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-devel-2.24.0-mingw.tar.gz
+#   tar xzf SDL2-devel-2.32.10-mingw.tar.gz && tar xzf SDL2_ttf-devel-2.24.0-mingw.tar.gz
+#   # liblzma is cross-built from the xz source (see third_party/win/xz-*/):
+#   #   ./configure --host=x86_64-w64-mingw32 --enable-static --disable-shared
+#   #   make && cp src/liblzma/.libs/liblzma.a ../liblzma.a
+#   #   cp -r src/liblzma/api/lzma* ../include/
+#   cd ../..
+#
+# Build:
+#   make -f Makefile.win            # build/win/principia.exe + build/win/tests/*
+#   make -f Makefile.win dist       # self-contained bundle in dist/win/
+#
+# Run on Windows: copy dist/win/ anywhere and run principia.exe from that
+# folder.  SDL2.dll and SDL2_ttf.dll ship with the bundle; res00.dat /
+# res01.dat are produced on Linux by `make pack` / `make texpack` and copied
+# into the bundle.
+
+CROSS  := x86_64-w64-mingw32
+CC     := $(CROSS)-gcc
+CXX    := $(CROSS)-g++
+WIN    := third_party/win
+SDLDIR := $(WIN)/SDL2-2.32.10/x86_64-w64-mingw32
+TTFDIR := $(WIN)/SDL2_ttf-2.24.0/x86_64-w64-mingw32
+
+# Separate object tree so the Linux build's objects are never touched.
+BUILD   := build/win
+OBJDIR  := $(BUILD)/objs
+TESTDIR := $(BUILD)/tests
+
+SRC     := src
+PACKS   := core render ui worker main
+INCDIRS := $(SRC) $(addprefix $(SRC)/, $(PACKS)) third_party
+
+# -isystem keeps the bundled SDL headers from tripping -Wall -Wextra.
+# GL_GLEXT_PROTOTYPES is deliberately NOT defined: opengl32.dll exports only
+# GL 1.1, and src/render/gl_load.{h,c} loads the 1.2+/3.x entry points at
+# runtime through SDL_GL_GetProcAddress.
+CFLAGS  := -std=c99 -Wall -Wextra -O2 -g -MMD -MP \
+           $(addprefix -I, $(INCDIRS))
+CXXFLAGS := -std=c++17 -Wall -Wextra -O2 -g -MMD -MP \
+            $(addprefix -I, $(INCDIRS)) -Ithird_party/imgui -Ithird_party/imgui/backends
+SDL_CFLAGS := -isystem $(SDLDIR)/include -isystem $(SDLDIR)/include/SDL2 \
+              -isystem $(TTFDIR)/include -isystem $(TTFDIR)/include/SDL2 \
+              -isystem $(WIN)/include
+SDL_LIBS := -L$(SDLDIR)/lib -L$(TTFDIR)/lib \
+            -lmingw32 -lSDL2main -lSDL2 -lSDL2_ttf -lopengl32 -lole32
+LZMA     := $(WIN)/liblzma.a
+
+# Tests provide their own main() and link no SDL2main shim, so stop SDL
+# from renaming main -> SDL_main on Windows.
+TEST_CFLAGS := $(CFLAGS) -DSDL_MAIN_HANDLED
+
+DEPDIR  := $(BUILD)/d
+DEPFLAGS = -MF $(DEPDIR)/$(notdir $(@:.o=.d))
+
+CORE_OBJ := $(OBJDIR)/core/physics.o $(OBJDIR)/core/config.o \
+            $(OBJDIR)/core/prediction.o $(OBJDIR)/core/trail.o \
+            $(OBJDIR)/core/spk.o $(OBJDIR)/core/camera.o \
+            $(OBJDIR)/core/frame.o $(OBJDIR)/core/apsides.o \
+            $(OBJDIR)/core/orbit.o $(OBJDIR)/core/lang.o \
+            $(OBJDIR)/third_party/cJSON.o $(OBJDIR)/core/planopt.o \
+            $(OBJDIR)/core/save.o $(OBJDIR)/core/challenge.o \
+            $(OBJDIR)/core/pack.o $(OBJDIR)/core/histenc.o \
+            $(OBJDIR)/core/vfs.o $(OBJDIR)/core/hotkey.o \
+            $(OBJDIR)/core/platform.o
+
+PRED_OBJ := $(OBJDIR)/worker/predworker.o
+
+IMGUI_OBJ := $(OBJDIR)/third_party/imgui_core_imgui.o \
+             $(OBJDIR)/third_party/imgui_core_imgui_draw.o \
+             $(OBJDIR)/third_party/imgui_core_imgui_tables.o \
+             $(OBJDIR)/third_party/imgui_core_imgui_widgets.o \
+             $(OBJDIR)/third_party/imgui_back_imgui_impl_sdl2.o \
+             $(OBJDIR)/third_party/imgui_back_imgui_impl_sdlrenderer2.o
+UI_OBJ := $(OBJDIR)/ui/ui.o
+
+BINS := $(BUILD)/principia.exe $(TESTDIR)/test_physics.exe \
+        $(TESTDIR)/test_apsides.exe $(TESTDIR)/test_spk.exe \
+        $(TESTDIR)/test_real.exe $(TESTDIR)/test_orbit.exe \
+        $(TESTDIR)/test_save.exe $(TESTDIR)/test_challenge.exe \
+        $(TESTDIR)/test_hotkey.exe
+
+all: $(BINS)
+
+# Game: OpenGL 3.3 viewport renderer + SDL2/SDL_ttf + the ImGui panels.
+# -mwindows: GUI subsystem (no console window flashes on launch).
+$(BUILD)/principia.exe: $(OBJDIR)/main/main.o $(OBJDIR)/render/render.o \
+                        $(OBJDIR)/render/gl.o $(OBJDIR)/render/gl_load.o \
+                        $(OBJDIR)/render/tex.o $(UI_OBJ) $(PRED_OBJ) \
+                        $(CORE_OBJ) $(IMGUI_OBJ)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CFLAGS) -static-libgcc -static-libstdc++ -mwindows -o $@ $^ \
+	        $(SDL_LIBS) $(LZMA) -lm
+
+$(TESTDIR)/test_physics.exe: $(OBJDIR)/test/test_physics.o $(CORE_OBJ)
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ $(LZMA) -lm
+
+$(TESTDIR)/test_apsides.exe: $(OBJDIR)/test/test_apsides.o \
+                             $(OBJDIR)/core/apsides.o \
+                             $(OBJDIR)/core/prediction.o \
+                             $(OBJDIR)/core/physics.o $(OBJDIR)/core/spk.o \
+                             $(OBJDIR)/core/trail.o $(OBJDIR)/core/orbit.o \
+                             $(OBJDIR)/third_party/cJSON.o \
+                             $(OBJDIR)/core/platform.o
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+$(TESTDIR)/test_spk.exe: $(OBJDIR)/test/test_spk.o $(OBJDIR)/core/spk.o \
+                         $(OBJDIR)/core/platform.o
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+$(TESTDIR)/test_real.exe: $(OBJDIR)/test/test_real.o $(CORE_OBJ)
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ $(LZMA) -lm
+
+$(TESTDIR)/test_orbit.exe: $(OBJDIR)/test/test_orbit.o $(OBJDIR)/core/orbit.o
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+$(TESTDIR)/test_save.exe: $(OBJDIR)/test/test_save.o $(CORE_OBJ)
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ $(LZMA) -lm
+
+$(TESTDIR)/test_challenge.exe: $(OBJDIR)/test/test_challenge.o $(CORE_OBJ)
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ $(LZMA) -lm
+
+$(TESTDIR)/test_hotkey.exe: $(OBJDIR)/test/test_hotkey.o $(CORE_OBJ)
+	@mkdir -p $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ $^ $(LZMA) -lm
+
+$(OBJDIR)/core/%.o: $(SRC)/core/%.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/render/%.o: $(SRC)/render/%.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/worker/%.o: $(SRC)/worker/%.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/main/%.o: $(SRC)/main/%.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/ui/ui.o: $(SRC)/ui/ui.cpp $(SRC)/ui/ui.h
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CXX) $(CXXFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/test/%.o: test/%.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) $(TEST_CFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/third_party/imgui_core_%.o: third_party/imgui/%.cpp
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CXX) $(CXXFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/third_party/imgui_back_%.o: third_party/imgui/backends/%.cpp
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CXX) $(CXXFLAGS) $(SDL_CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(OBJDIR)/third_party/cJSON.o: third_party/cJSON.c
+	@mkdir -p $(dir $@) $(DEPDIR)
+	$(CC) -std=c99 -O2 -MMD -MP $(DEPFLAGS) -c -o $@ $<
+
+# Self-contained bundle: exe + runtime DLLs + packed resources + font.
+# res00.dat / res01.dat must be produced first on Linux (make pack/texpack).
+DIST := dist/win
+DLLS := $(SDLDIR)/bin/SDL2.dll $(TTFDIR)/bin/SDL2_ttf.dll
+dist: all
+	rm -rf $(DIST)
+	mkdir -p $(DIST)/third_party/fonts
+	cp $(BUILD)/principia.exe $(DLLS) $(DIST)/
+	$(CROSS)-strip $(DIST)/SDL2.dll $(DIST)/SDL2_ttf.dll
+	-cp res00.dat res01.dat $(DIST)/ 2>/dev/null || true
+	cp third_party/fonts/DejaVuSans.ttf $(DIST)/third_party/fonts/
+	cp README.md LICENSE $(DIST)/ 2>/dev/null || true
+	@echo "Windows build ready in $(DIST)/ - copy that folder to a Windows PC and run principia.exe"
+
+clean:
+	rm -rf $(BUILD) $(DIST)
+
+# Release Windows build: dev/test-only code compiled out (same contract as the
+# Linux `make release`; see src/core/build.h).
+.PHONY: release
+release:
+	$(MAKE) -f Makefile.win clean
+	$(MAKE) -f Makefile.win CFLAGS="$(CFLAGS) -DPRINCIPIA_RELEASE" \
+	                       CXXFLAGS="$(CXXFLAGS) -DPRINCIPIA_RELEASE"
+
+.PHONY: all dist clean release
+
+-include $(wildcard $(DEPDIR)/*.d)

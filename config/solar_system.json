@@ -1,0 +1,78 @@
+{
+ "G": 6.6743e-11,
+ "epoch_jd": 2451545.0,
+ "ephemeris_file": "data/de440s.bsp",
+ "kernels": [
+  "data/de440s.bsp",
+  "data/mar099s.bsp",
+  "data/mar099.bsp",
+  "data/jup365.bsp",
+  "data/sat441.bsp",
+  "data/nep097.bsp",
+  "data/ura111l.bsp",
+  "data/plu060.bsp",
+  "data/ceres_1900_2100.bsp",
+  "data/vesta_1900_2100.bsp"
+ ],
+ "ship_leo_altitude": 400000.0,
+ "integrator": {
+  "rtol": 1e-10,
+  "atol_pos": 1.0,
+  "atol_vel": 0.001,
+  "h_initial": 60.0,
+  "h_max": 100.0,
+  "h_max_local_live": true,
+  "trail_dt_min": 100.0,
+  "trail_dt_pow": 0.85
+ },
+ "view": {
+  "horizon_seconds": 7776000,
+  "default_frame": "HCI",
+  "warp_rates": [
+   0,
+   1,
+   10,
+   100,
+   1000,
+   10000,
+   100000,
+   1000000,
+   10000000
+  ],
+  "dv_increment": 1000.0,
+  "prediction_cache_mult": 4.0
+ },
+ "input": {
+  "orbit_invert_x": true,
+  "orbit_invert_y": true,
+  "orbit_sensitivity": 0.006,
+  "wheel_zoom_factor": 1.25
+ },
+ "bodies": "bodies.json",
+ "ship": {
+  "name": "Ship",
+  "type": "ship",
+  "mass": 5000.0,
+  "radius": 2.0,
+  "color": [
+   0.35,
+   0.85,
+   1.0
+  ],
+  "thrust": 800000.0,
+  "isp": 300,
+  "fuel": 4000,
+  "rcs_thrust": 2000.0,
+  "pos": [
+   -27559969482.806046,
+   132361381153.54352,
+   57418653286.25131
+  ],
+  "vel": [
+   -29784.947498495447,
+   2642.844772221818,
+   -2180.6450690318698
+  ],
+  "torque": 2000.0
+ }
+}

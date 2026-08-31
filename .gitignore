@@ -1,0 +1,30 @@
+# build artifacts (everything compiled lives under build/)
+build/
+
+# stale-root safety nets (older workflows put these at the repo root)
+principia
+test_physics
+test_apsides
+test_spk
+test_real
+*.o
+*.d
+third_party/*.o
+third_party/*.d
+
+# misc
+principia_ui.ini
+data/*
+saves/
+
+# generated resources / external settings
+gamedata.dat
+res00.dat
+res01.dat
+textures/
+assets/
+/settings.json
+
+# Windows cross-build (MinGW-w64 devel packages + cross-built liblzma)
+third_party/win/
+dist/

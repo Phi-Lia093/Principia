@@ -1,0 +1,30 @@
+{
+	"default_config": "config/solar_system.json",
+	"window": {
+		"title": "Principia",
+		"width": 1280,
+		"height": 800
+	},
+	"camera": {
+		"fovy_deg": 45,
+		"yaw": 0.6,
+		"pitch": 0.95,
+		"dist_min": 500,
+		"dist_max": 1e+16
+	},
+	"trails": {
+		"history_cap": 16384,
+		"prediction_cap_total": 458752,
+		"prediction_cap_min": 8192
+	},
+	"ui": {
+		"history_seconds": 86400,
+		"fire_predict_seconds": 86400,
+		"show_orbit_labels": true
+	},
+	"debug": {
+		"verbose": false,
+		"bench": false,
+		"warp_rate": 0
+	}
+}
