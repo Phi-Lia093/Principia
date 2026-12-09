@@ -1,5 +1,8 @@
 # build artifacts (everything compiled lives under build/)
-build/
+/build/
+
+# Rust workspace build output
+target/
 
 # stale-root safety nets (older workflows put these at the repo root)
 principia
@@ -14,15 +17,15 @@ third_party/*.d
 
 # misc
 principia_ui.ini
-data/*
-saves/
+/data/*
+/saves/
 
 # generated resources / external settings
 gamedata.dat
 res00.dat
 res01.dat
-textures/
-assets/
+/textures/
+/assets/
 /settings.json
 
 # Windows cross-build (MinGW-w64 devel packages + cross-built liblzma)

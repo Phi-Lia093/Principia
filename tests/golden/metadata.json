@@ -1,0 +1,16 @@
+{
+  "generator": "tests/golden/gen/golden_gen.c",
+  "tag": "legacy-final",
+  "commit": "e2f167bc0a3548f5d775d4e1f0297681338e4817",
+  "generated_at_utc": "2026-12-09T12:34:18Z",
+  "platform": "MINGW64_NT-10.0-19045 3.6.12-50c44b7c.x86_64 x86_64",
+  "compiler": "gcc.exe (Rev7, Built by MSYS2 project) 16.2.0",
+  "config_sha256": {
+    "config/bodies.json": "6b5b735595d31718cdb62b518b7948798f8be0f8c89e7e3d40475514db4089ed",
+    "config/campaign.json": "1802e7e8c5977ebc8e785eb186c27906db0a17e5bbb48f143435fc13d24067e0",
+    "config/moons.json": "945b9dc92395608dd50c9bc5135637c55b688f815e7e03ce9ce2224d6691471a",
+    "config/planets.json": "9fbbd4ffe8688189b82b1d13bd631f07efa26f399090b7795abd9be1a8c01696",
+    "config/solar_system.json": "e89826e5da321f19e8632362ce6579c028647e0dd186ab1f391912080e596649",
+    "config/static.json": "2678252f626609e2458233fe07e9f8e6e058f1e81e09bc9c8c09473c57f7c5ba"
+  }
+}

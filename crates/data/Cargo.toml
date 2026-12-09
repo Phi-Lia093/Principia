@@ -1,0 +1,8 @@
+[package]
+name = "principia-data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Plain-text data: JSON config/settings, zip saves + JSONL history, Fluent i18n (M2)."

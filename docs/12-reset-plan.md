@@ -390,13 +390,19 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 
 > 估算：1 名熟悉该代码库的工程师；人周。每阶段有明确退出标准，未达标不进入下一阶段。
 
-### M0 · 基线与工位（1–2 周）☐
+### M0 · 基线与工位（1–2 周）✅ 完成（2026-12-09）
 
 - 用旧 C 实现录制**黄金轨迹**（不同轨道/机动/再入/参考系）、存档样例、截图（`tests/golden/`，明文 CSV/JSON）。
 - 打 tag `legacy-final`；旧 `src/` 只读参考。
 - 建立 Cargo workspace 骨架、CI（fmt/clippy/test/build）、决策日志模板。
 - 记录当前基准数字（旧实现 1 年 ≈ 3.85 s、90 天预测 ≈ 1.0 s 等）。
 - **退出**：CI 可跑空 workspace + 黄金数据入库；旧树 tag 存在。
+
+**M0 实际产物**：
+- `git tag legacy-final`（指向 `e2f167b`，v1 代码与 `e336ed7` 相同）。
+- `tests/golden/`：6 个场景（2 个轨道、1 个节点燃烧、2 个再入、1 个日心）、参考系变换、2 个存档往返、2 个预测轨迹、2 张截图、旧测试套件输出；共 ~0.42 MB 明文；生成器 `gen/golden_gen.c` + `gen/build_and_run.sh` 保留（仅 legacy 可构建，M7 删除）。
+- Cargo workspace：10 个 crate 骨架（`core-sys/core/ephem/astro/sim/data/render/ui/app/xtask`），`cargo fmt/clippy/test/build` 本地通过（Linux/Windows CI 配置就绪）。
+- 详细记录见 [`13-decisions-log.md`](13-decisions-log.md) §3 与 [`tests/golden/README.md`](../tests/golden/README.md)。
 
 ### M1 · C11 内核（3–4 周）☐
 
@@ -594,7 +600,7 @@ double    pc_sim_time(const pc_sim *s);
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
-| M0 基线/工位 | ☐ 未开始 | 旧实现已在本机可构建/可测试（见 11） |
+| M0 基线/工位 | ✅ 完成 2026-12-09 | 黄金数据 0.42 MB、tag `legacy-final`、workspace + CI |
 | M1 C11 内核 | ☐ | |
 | M2 星历/数据 | ☐ | |
 | M3 窗口/UI | ☐ | |
@@ -603,9 +609,10 @@ double    pc_sim_time(const pc_sim *s);
 | M6 存档/打包 | ☐ | |
 | M7 旧代码删除 | ☐ | |
 
-## 附录 C · 第一步（M0 的具体任务）
+## 附录 C · 第一步（M0 的具体任务）— ✅ 已完成
 
 1. `git tag legacy-final`；在 `tests/golden/` 生成并提交：5 个场景 ×（初始状态、采样轨迹 CSV、事件时刻）、2 个存档样例、2 张截图。
-2. 建立 `Cargo.toml` workspace + 空 crate；`cargo fmt/clippy/test` 通过；GitHub Actions 骨架。
-3. 把本文 §0 的 D001–D014 抄入 `13-decisions-log.md`（已做）。
-4. 用旧 C 二进制生成基准数字写入 `13`（已做部分）。
+   → 实际做了 6 个场景 + 参考系 + 预测 + 旧测试输出，见 `tests/golden/README.md`。
+2. 建立 `Cargo.toml` workspace + 空 crate；`cargo fmt/clippy/test` 通过；GitHub Actions 骨架。→ 已完成。
+3. 把本文 §0 的 D001–D014 抄入 `13-decisions-log.md`。→ 已完成（D001–D016）。
+4. 用旧 C 二进制生成基准数字写入 `13`。→ 已完成。

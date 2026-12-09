@@ -1,0 +1,15 @@
+{
+  "id": "06_heliocentric",
+  "description": "Heliocentric a=1.5 AU e=0.2, 1 year",
+  "config": "config/solar_system.json",
+  "epoch_jd": 2451545,
+  "G": 6.6742999999999994e-11,
+  "center": "Sun",
+  "parent": "Phobos",
+  "ship_index": 33,
+  "duration": 31536000,
+  "sample_dt": 86400,
+  "integrator": {"rtol": 1e-10, "atol_pos": 1, "atol_vel": 0.001, "h_initial": 60, "h_max": 100, "trail_dt_min": 100, "trail_dt_pow": 0.84999999999999998, "h_max_local_live": true},
+  "ship": {"mass": 5000, "radius": 2, "thrust": 800000, "max_skin_temp": 0},
+  "files": ["initial_bodies.csv", "trajectory.csv", "events.json", "summary.json"]
+}

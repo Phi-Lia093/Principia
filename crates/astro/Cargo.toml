@@ -1,0 +1,8 @@
+[package]
+name = "principia-astro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure orbital math: elements, reference frames, Lagrange points, apsides (M2/M4)."

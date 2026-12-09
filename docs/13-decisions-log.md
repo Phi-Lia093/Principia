@@ -130,6 +130,15 @@
 
 ---
 
+### D016 · 黄金基线冻结
+
+- **日期**：2026-12-09
+- **状态**：✅ 已采纳
+- **决策**：`tests/golden/` 数据以 v1（tag `legacy-final`）为准**冻结**，M1 起不再重新生成；v2 只能按 `tests/golden/README.md` 的容差对比。若发现基线本身错误，先在日志里记录原因再替换。
+- **后果**：旧生成器 `tests/golden/gen/` 仅作溯源保留、随旧树在 M7 删除；基线是明文（CSV/JSON）可长期审查。
+
+---
+
 ## 2. 未决 / 延后项
 
 | 项 | 结论 | 触发/负责人 |
@@ -149,22 +158,24 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-09
-- **阶段**：**旧实现分析完成 + 重置计划确认；v2 尚未开工**。
+- **阶段**：**M0 已完成**；下一步 M1（C11 内核抽取）。
 - **已完成**：
-  - `docs/00–11`：旧实现的事实分析（构建/依赖/格式/物理/服务/壳/耦合/健康度/路线/决策/环境验证）。
-  - `docs/12`：v2 权威计划（本文件配套）。
-  - `docs/13`：本决策日志。
-  - 本机工具链验证：MSYS2 UCRT64 + GCC 16.2；**8/8 headless 测试通过**；**完整游戏可在原生 Windows 编译链接**；基准数字（旧实现 1 年 ≈3.85 s、90 天预测 ≈1.0 s、LEO 1 年能量漂移 2.16e-4）。
-- **未开始**：v2 工作区、C 内核抽取、Rust 外壳、egui/glow 渲染、zip 存档、Fluent。
+  - `docs/00–11`：旧实现的事实分析；`docs/12`：v2 权威计划；`docs/13`：本日志。
+  - **M0 基线**：`git tag legacy-final`（指向 `e2f167b`，v1 代码与 `e336ed7` 相同）已创建。
+  - **黄金数据**：`tests/golden/`（约 0.42 MB 明文）——6 个场景（LEO 30 天、偏心 30 天、节点燃烧 7 天、再入撞击、再入过热、日心 1 年）、参考系（HCI/ECI/ECEF/MCI/MEO/SEL1–5）、2 个 PRAAR 存档 + 语义状态 + 历史、2 个 2 天预测轨迹、2 张 GL 截图、旧 8 个测试的输出；JSON 全部可解析；存档 `save_write→save_read` 的 `dt/dpos/dvel = 0`。
+  - **生成器**：`tests/golden/gen/golden_gen.c` + `build_and_run.sh`（legacy-only，M7 删除）；`metadata.json` 含 tag/commit/平台/编译器/config SHA256。
+  - **Cargo workspace**：`Cargo.toml` + 10 个 crate 骨架（`core-sys/core/ephem/astro/sim/data/render/ui/app/xtask`）、`.cargo/config.toml`（`cargo xtask`）、`rust-toolchain.toml`、`.github/workflows/ci.yml`（Linux/Windows：fmt/clippy/test/build + golden JSON 校验）。
+  - **本机验证**：Rust 1.100.1（MSYS2 UCRT64）；`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`、`cargo build --release`、`cargo run -p principia-app`、`cargo xtask` 全部通过。
+  - **旧实现基准**（写入 `docs/11`）：8/8 测试通过；1 年 live 积分 ≈3.85 s；90 天预测 ≈1.0 s；LEO 1 年能量漂移 2.16e-4。
+- **未开始**：M1（C11 内核抽取/单船 API/FFI 包装）、M2–M7。
 
-## 4. 下一步（下个会话从这里开始）
+## 4. 下一步（下个会话从这里开始，= M1）
 
-1. **M0**：`git tag legacy-final`；用旧 C 二进制生成黄金轨迹/存档/截图到 `tests/golden/`。
-2. 建 Cargo workspace 骨架 + CI（fmt/clippy/test/build 双平台）。
-3. 迁移 `en_us.lang`/`ru_ru.lang` → `en-US.ftl`/`ru-RU.ftl`（一次性脚本，放 `xtask`）。
-4. 把旧 `config/*.json` 转成 v2 `scenario.json`/`bodies.json`/`settings.json` schema（手写小转换器）。
-5. M1 开始：抽取 `ephem_eval/gravity/atmo/integrator` 到 C11，单船 API，Rust `core-sys` 包装。
-6. 本文件 §3/§4 在完成上述任一后立即更新。
+1. 在 `crates/core-sys` 加 `build.rs`（`cc` crate）编译 `c/` 下的 C11 内核；`bindgen` 或手写 `pc_*` FFI。
+2. 抽取 `ephem_eval/gravity/atmo/integrator/world/api`，单船状态固定 6+3 double；删除多船/回退/回绕分支。
+3. Rust `core` 安全包装（`World`/`Sim`/`Snapshot`/`Result`），`core-sys` 之外禁止 `unsafe`。
+4. 用 `tests/golden/` 的 6 个场景做第一批集成测试（先按 `README` 的 starting tolerance）。
+5. 记录 M1 基准（1 年积分、90 天预测、事件时刻）并与旧值对比；更新本节。
 
 ---
 
@@ -173,3 +184,4 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-12-09 | 创建本文件；记录 D001–D015（重置版四项确认 + 用户原则 + 文档约定）。 |
+| 2026-12-09 | **M0 完成**：tag `legacy-final`、`tests/golden/` 基线、Cargo workspace + CI、Rust 1.100.1 本地验证；新增 D016（基线冻结）。 |

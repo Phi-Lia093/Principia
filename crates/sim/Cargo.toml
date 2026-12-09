@@ -1,0 +1,13 @@
+[package]
+name = "principia-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Simulation orchestration: single ship, prediction worker, plans/burns, trails (M1-M5)."
+
+[dependencies]
+principia-core = { path = "../core" }
+principia-ephem = { path = "../ephem" }
+principia-astro = { path = "../astro" }

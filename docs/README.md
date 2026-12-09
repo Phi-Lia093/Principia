@@ -73,7 +73,7 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步**：见 [13 决策日志](13-decisions-log.md) §4（M0：录黄金轨迹、建 workspace/CI、迁移语言与配置）。
-2. 用真实 Linux（或 WSL2）跑一次 `make test`，验证 11 个 `--test-*` e2e 与 GL offscreen（旧实现分析用；v2 不再保留这些 harness）。
-3. 资源许可清单（DDS/字体/内核来源）与制品库校验和（当前仅 `de440s` 来源可考）——v2 发布前必须解决。
-4. 旧实现 `make release` 的体积/行为验证；PRAAR 确定性 salt（旧实现已不再需要）。
+1. **v2 下一步（M1）**：见 [13 决策日志](13-decisions-log.md) §4——抽取 C11 单船内核、`core-sys` FFI、用 `tests/golden/` 做第一批集成测试。
+2. **M0 已完成**：tag `legacy-final`、`tests/golden/` 明文基线（0.42 MB）、Cargo workspace + CI；详见 [13](13-decisions-log.md) §3 与 [tests/golden/README.md](../tests/golden/README.md)。
+3. 用真实 Linux（或 WSL2）跑一次旧实现 `make test`，验证 11 个 `--test-*` e2e 与 GL offscreen（仅旧实现分析用；v2 不保留这些 harness）。
+4. 资源许可清单（DDS/字体/内核来源）与制品库校验和（当前仅 `de440s` 来源可考）——v2 发布前必须解决。

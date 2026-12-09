@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core-sys",
+    "crates/core",
+    "crates/ephem",
+    "crates/astro",
+    "crates/sim",
+    "crates/data",
+    "crates/render",
+    "crates/ui",
+    "crates/app",
+    "crates/xtask",
+]
+
+[workspace.package]
+version = "0.0.0+m0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.bench]
+debug = true

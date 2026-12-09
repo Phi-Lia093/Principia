@@ -1,0 +1,8 @@
+{"scenarios": [
+  {"id": "01_leo_coast", "description": "Circular 400 km LEO, 51.6 deg, 30 days coast"},
+  {"id": "02_eccentric", "description": "Eccentric Earth orbit a=12000 km e=0.35, 30 days"},
+  {"id": "03_node_burn", "description": "LEO + one finite node burn (300,0,50 m/s) at t=1800 s, 7 days"},
+  {"id": "04_reentry_crash", "description": "150 km, 7400 m/s, -10 deg entry: atmosphere + impact, 2 h cap"},
+  {"id": "05_reentry_overheat", "description": "120 km, 11000 m/s, -30 deg entry, max_skin_temp=1200 K: overheat"},
+  {"id": "06_heliocentric", "description": "Heliocentric a=1.5 AU e=0.2, 1 year"}
+]}

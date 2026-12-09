@@ -1,0 +1,283 @@
+# legacy v1 headless test suite output
+# commit e2f167b  2026-12-09T12:34:10Z
+==== test_hotkey ====
+TEST-HOTKEY PASS
+---- test_hotkey exit=0 ----
+==== test_orbit ====
+orbit: all checks passed
+---- test_orbit exit=0 ----
+==== test_spk ====
+spk: 14 segments loaded
+test_spk: ALL PASSED
+---- test_spk exit=0 ----
+==== test_apsides ====
+phase-locked: n_apo=2 n_peri=2
+circular fallback: n_apo=1 n_peri=1 r_ap=7500.0 km r_pe=7500.0 km
+n_an = 1, n_dn = 2
+LEO n_an = 29, n_dn = 30
+trail points: 1237, orbital period T = 9142.3 s
+n_apo = 47, n_peri = 47
+apsides: all checks passed
+---- test_apsides exit=0 ----
+==== test_physics ====
+2-body 1-year energy drift: 5.120e-16
+PASS: energy conserved (|dE/E| < 1e-7)
+1-year mixed integration took 3.58s
+ship-Earth distance after 1 year: 6.755e+06 m (0.01 AU = 1.496e+09 m)
+PASS: ship still bound to Earth after 1 year (mixed mode)
+PASS: impulse adds exactly 100 m/s at burn time
+PASS: maneuver consumed after burn
+PASS: HCI frame data
+PASS: ECI frame data
+PASS: ECI: Earth at origin
+PASS: ECI: Sun offset = Sun - Earth
+PASS: ECI: distances preserved (translation)
+PASS: HCI frame name
+PASS: ECI frame name
+PASS: trail frame transform (index-aligned)
+PASS: ORB: Moon's parent is Earth
+PASS: ORB: Earth's parent is Sun
+PASS: ORB: Ship's parent is Earth
+PASS: ORB: Moon frame data
+PASS: ORB: Moon's orbit flattened (z~0)
+PASS: ORB: distances preserved (rotation)
+PASS: Sun-fixed frame name
+PASS: Sun-fixed frame data
+PASS: Sun-fixed: Sun at origin
+PASS: Sun-fixed: t=0 matches the rotating transform (|fp0|=1000000.0)
+PASS: Sun-fixed: rotates through -90 deg (real pole) (|fp1|=1000000.0)
+PASS: Sun-fixed trail data
+PASS: Sun-fixed trail: rotates per point time
+PASS: ECEF frame name
+PASS: ECEF frame data
+PASS: ECEF: Earth at origin
+PASS: ECEF: distances preserved (rotation)
+PASS: circular elements valid
+PASS: circular: AN at t=0
+PASS: circular: DN at half period
+PASS: circular: u=3pi/2 after quarter period
+PASS: elliptic: time to PE matches t_pe
+PASS: elliptic: time to AP matches t_ap
+PASS: elliptic: AN time in [0,T)
+PASS: elliptic: DN time in [0,T)
+PASS: L1 frame data
+PASS: L: distances preserved (synodic)
+PASS: L1: primaries on the x-axis, L1 between them
+PASS: L2 frame data
+PASS: L: distances preserved (synodic)
+PASS: L2: both primaries on the -x side (Earth between L2 and Sun)
+PASS: L3 frame data
+PASS: L: distances preserved (synodic)
+PASS: L3: primaries on the +x side (beyond Sun)
+PASS: L4 frame data
+PASS: L: distances preserved (synodic)
+PASS: L4: equilateral (|L4-Sun| = |L4-Earth| = d)
+PASS: L5 frame data
+PASS: L: distances preserved (synodic)
+PASS: L1 trail cache: distances preserved (synodic)
+PASS: burn: engine detected
+PASS: burn: duration = dv / a
+PASS: burn: mass constant (unlimited fuel)
+PASS: burn: result completed
+PASS: burn: maneuver consumed
+PASS: burn: dv_used records the scheduled burn
+PASS: burn: prograde dv applied
+PASS: burn: orbit grew (Ap rises)
+PASS: burn: trail times strictly increasing
+PASS: burn: prograde is tangential (firing frame)
+PASS: burn: radial-out is along the radius (firing frame)
+PASS: burn: normal is out of plane (firing frame)
+PASS: burn: manual dv_used = a * t
+PASS: burn: manual burn does not consume fuel
+PASS: burn: manual stops on throttle cut
+PASS: burn: mass constant after 1000 s
+PASS: burn: engine never runs out
+PASS: burn: dv_used keeps accumulating
+PASS: burn: prediction compute
+PASS: burn: prediction does not touch live fuel
+PASS: burn: prediction does not record dv_used
+PASS: burn line: base cache
+PASS: burn line: manual burn active
+PASS: burn line: fast refresh
+PASS: burn line: ship trail recorded
+PASS: burn line: aligned grids
+PASS: burn line: live fuel untouched
+PASS: rcs: W pushes prograde (|dv| 0.2000, want 0.2000)
+PASS: rcs: prograde thrust follows the local velocity tangent, not the nose
+PASS: rcs: delivered delta-v recorded into dv_used
+PASS: rcs: D pushes the orbit-plane normal (|dv| 0.2000)
+PASS: rcs: Shift pushes radial-out, never retrograde (|dv| 0.2000)
+PASS: rcs: two axes fire at once (|dv| 0.2828, want 0.2828)
+PASS: rcs: multi-axis delta-v recorded
+PASS: rcs: opposite keys cancel the net thrust (both lights stay set)
+PASS: rcs: disabled outside RCS mode
+PASS: att: sun-relative velocity != local tangent (dot 0.250)
+PASS: att: prograde = local velocity tangent
+PASS: att: retrograde = -local velocity (opposite prograde)
+PASS: att: normal = +orbit normal
+PASS: att: antinormal = -orbit normal (opposite normal)
+PASS: att: radial out = +radius
+PASS: att: radial in = -radius (opposite radial out)
+PASS: node: HCI-default prograde node resolves to local prograde (dot 1.000, dv 0,0,1000)
+PASS: node: unset-frame prograde node resolves to local prograde (dot 1.000)
+PASS: att: wheel flips the nose 180° to retrograde (dot -1.000)
+PASS: att: wheel flips the nose back to prograde (dot 1.000)
+PASS: speeds: BCI resolves
+PASS: speeds: xCI = orbital speed (rel err 0.00e+00)
+PASS: speeds: xCxF = orbital - surface spin even in an inertial frame (7178.741 vs 7178.741)
+PASS: speeds: BODYFIXED resolves
+PASS: speeds: xCI unchanged in fixed frame
+PASS: speeds: xCxF = orbital - surface spin (7178.741 vs 7178.741)
+PASS: j2: harmonic acceleration at equator = -1.5 J2 mu R^2/r^4 (got -1.2500e-02, want -1.2500e-02)
+PASS: j2: no transverse component at the equator
+PASS: j2: RAAN precesses at the secular rate (got -0.2316 rad, want -0.2313 rad over 2.0 days)
+PASS: atmo: density profile at 90 km
+PASS: atmo: no density without an atmosphere
+PASS: atmo: orbit holds in vacuum
+PASS: atmo: drag decelerates the ship (atmo 7553.4 vs vac 7854.4 m/s)
+PASS: atmo: re-entry heats the skin (2802 K)
+PASS: atmo: drag/heating does not consume fuel
+PASS: atmo: skin cools toward ambient in vacuum (2802 -> 295 K)
+PASS: atmo: overheat death triggered
+PASS: atmo: overheat is not a crash
+PASS: atmo: skin parked at the lethal limit (1200 K)
+PASS: atmo: integration halted at the melt time
+PASS: atmo: system_any_ship_dead sees it
+PASS: crash: surface impact detected
+PASS: crash: dead after impact
+PASS: crash: integration halted at impact
+PASS: crash: ship parked on the surface (-5 m)
+PASS: crash: no burn, no dv_used
+PASS: plan: two unexecuted nodes
+PASS: plan: prediction compute
+PASS: plan: both nodes in the prediction
+PASS: plan: both nodes resolved to HCI impulses
+PASS: plan: plan trail recorded
+PASS: plan: trail sample at mid
+PASS: plan: trail diverges from coast after burn 1
+PASS: plan: coast 1 periapsis analysed
+PASS: plan: coast 1 inclination analysed
+PASS: plan: plan trail index-aligned across bodies
+PASS: plan: mass constant across both burns
+PASS: plan: both nodes executed by the warp
+PASS: plan: burn completed cleanly
+PASS: plan: dv_used records both burns
+PASS: plan: plan-trail endpoint
+PASS: plan: live end state matches the plan trail
+PASS: plan: executed nodes kept as history
+PASS: plan: clear drops all nodes
+PASS: opt: optimizer ran
+PASS: opt: progress completed
+PASS: opt: node was adjusted
+PASS: opt: recompute after optimize
+PASS: opt: coast 2 analysed
+PASS: opt: achieved periapsis altitude near the target
+PASS: thin: shared time grid (equal counts)
+PASS: thin: count bounded by cap
+PASS: thin: endpoints preserved
+PASS: thin: times strictly increasing
+PASS: thin: time grids identical across trails
+PASS: thin: circle preserved within tolerance
+PASS: thin: straight trail stays straight
+PASS: truncate: launch arc ends at the impact point
+PASS: truncate: last point sits on the surface
+PASS: truncate: other trails keep full length
+PASS: truncate: shared prefix stays time-aligned
+PASS: truncate: suborbital descent stops at impact
+PASS: truncate: orbit untouched
+ALL TESTS PASSED
+---- test_physics exit=0 ----
+==== test_save ====
+save: cannot open archive /tmp/principia_test_save.pwz
+PASS: save: ship present
+PASS: save: plan trail computed
+PASS: save: node 0 resolved
+PASS: save: node 1 resolved
+PASS: save: write
+PASS: save: read
+PASS: save: body count
+PASS: save: ship index preserved
+PASS: save: history count round-trips
+PASS: save: history points exact after round-trip
+PASS: save: bodies identical (pos/vel/mass)
+PASS: save: sim_time
+PASS: save: epoch_jd
+PASS: save: firing_center
+PASS: save: dv_used round-trips
+PASS: save: skin_temp round-trips
+PASS: save: integrator h_max
+PASS: save: flight plan identical
+PASS: save: camera yaw
+PASS: save: frame slot
+PASS: save: pred exp
+PASS: save: scenario path
+PASS: save: loaded session continues deterministically
+PASS: save: plan nodes executed by the continued warp
+PASS: save: corrupt-test open
+PASS: save: corrupted payload is rejected
+PASS: save: restore after corrupt
+PASS: save: forward-compat pack_open
+PASS: save: forward-compat state parse
+PASS: save: forward-compat pack_update
+PASS: save: forward-compat (unknown key ignored)
+PASS: save: forward-compat state preserved
+PASS: plan: unlimited node list grows past the old cap
+PASS: plan: big-plan save writes
+PASS: plan: big-plan load reads
+PASS: plan: all 40 nodes round-trip through save/load
+test_save: ALL PASSED
+---- test_save exit=0 ----
+==== test_real ====
+spk: Phobos (NAIF 401) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Deimos (NAIF 402) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Ceres (NAIF 2000001) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Vesta (NAIF 2000004) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Io (NAIF 501) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Europa (NAIF 502) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Ganymede (NAIF 503) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Callisto (NAIF 504) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Mimas (NAIF 601) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Enceladus (NAIF 602) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Tethys (NAIF 603) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Dione (NAIF 604) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Rhea (NAIF 605) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Titan (NAIF 606) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Iapetus (NAIF 608) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Miranda (NAIF 705) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Ariel (NAIF 701) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Umbriel (NAIF 702) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Titania (NAIF 703) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Oberon (NAIF 704) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Triton (NAIF 801) has no kernel state at t=0 s - falling back to the n-body integrator
+spk: Charon (NAIF 901) has no kernel state at t=0 s - falling back to the n-body integrator
+real: Sun      naif  10 live-vs-kernel 0.000 m
+real: Mercury  naif 199 live-vs-kernel 0.000 m
+real: Venus    naif 299 live-vs-kernel 0.000 m
+real: Earth    naif 399 live-vs-kernel 0.000 m
+real: Moon     naif 301 live-vs-kernel 0.000 m
+real: Mars     naif   4 live-vs-kernel 0.000 m
+real: Jupiter  naif   5 live-vs-kernel 0.000 m
+real: Saturn   naif   6 live-vs-kernel 0.000 m
+real: Uranus   naif   7 live-vs-kernel 0.000 m
+real: Neptune  naif   8 live-vs-kernel 0.000 m
+real: Pluto    naif   9 live-vs-kernel 0.000 m
+real: ship trail 1220 pts, Earth 1220, Moon 1220
+real: worst Earth trail-vs-kernel error 0.000 m over 2.0 days
+real: ship-Earth distance over 2 days: 6771 .. 6772 km
+real: warp sim_time = 172800.000000 (target 172800.000000)
+real: after warp, Earth live-vs-kernel error 0.000 m
+real: after warp, ship-Earth distance 6764 km
+burn-pred: v0 37858 m/s, predicted v 37920 m/s
+fallback: 11 ephemeris, 22 integrated (of 33 non-ship)
+test_real: ALL PASSED
+---- test_real exit=0 ----
+==== test_challenge ====
+challenge: cannot open no_such_file.json
+elements roundtrip: OK
+challenge_launch: OK
+soi trigger: OK
+orbit trigger tolerance: OK
+dv/stars/progress: OK
+save challenge ctx: OK
+test_challenge: ALL PASSED
+---- test_challenge exit=0 ----

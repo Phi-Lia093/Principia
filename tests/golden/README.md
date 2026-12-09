@@ -1,0 +1,93 @@
+# Golden baseline (M0)
+
+**Status**: frozen baseline generated from the v1 C implementation at tag
+`legacy-final` (commit `e2f167b`, code identical to `e336ed7`).
+This data is the correctness oracle for the v2 rewrite.  It is **plain text**
+(CSV / JSON), doubles are printed with `%.17g` (round-trip exact), and the
+generator is preserved under [`gen/`](gen/) for provenance only — it builds
+against the legacy C core and is deleted at M7.
+
+## Layout
+
+```
+metadata.json                  tag/commit/date/platform/compiler/config SHA256
+legacy_tests.txt               output of the 8 v1 headless tests (all passed)
+scenarios/index.json           scenario list
+scenarios/<id>/
+  scenario.json                description, config, integrator params, ship, center/parent
+  initial_bodies.csv           every body at t=0 (pos/vel/mass/gm/radius/naif)
+  trajectory.csv               sampled ship state: t,px,py,pz,vx,vy,vz,alt (HCI, SI)
+  events.json                  impact / overheat event (type, t, body, pos, skin_temp) or []
+  summary.json                 final state, energy start/end/drift, min/max alt, samples
+  plan.json                    resolved flight plan (only 03_node_burn)
+frames/frames.csv              reference-frame transforms (HCI/ECI/ECEF/MCI/MEO/SEL1..5)
+frames/inputs.csv              world-space inputs for the frame samples
+saves/world_a.pwz              legacy PRAAR archive (format itself is NOT a v2 target)
+saves/world_b.pwz              same + one resolved node
+saves/world_a.state.json       format-independent semantic state dump
+saves/world_a.history.csv      decoded ship history (t,x,y,z) — plain text
+saves/roundtrip.json           save_write -> save_read comparison (dt/dpos/dvel = 0)
+predictions/coast.csv          2-day unperturbed ship trail sampled every 600 s
+predictions/plan.csv           2-day plan (perturbed) ship trail every 600 s
+predictions/prediction.json    resolved impulse, burn time, impact markers
+screenshots/*.png              two v1 GL 3.3 frames (default view, Earth zoom)
+```
+
+## Scenarios
+
+| id | setup | duration / sample | expected |
+|---|---|---|---|
+| `01_leo_coast` | circular 400 km LEO, inc 51.6°, RAAN 20° | 30 d / 6 h | no events; J2 + third-body perturbation |
+| `02_eccentric` | a=12000 km, e=0.35, inc 28° | 30 d / 6 h | no events; perigee ~? (computed by v1) |
+| `03_node_burn` | LEO + one node at t=1800 s, TNB (300,0,50) m/s around Earth | 7 d / 1 h | node resolved at burn time via prediction, finite centered burn, `dv_used≈304.14` |
+| `04_reentry_crash` | 150 km, 7400 m/s, −10° entry | ≤2 h / 60 s | `impact` at t≈218 s; integration halts at the surface |
+| `05_reentry_overheat` | 120 km, 11000 m/s, −30° entry, `max_skin_temp=1200 K` | ≤1 h / 30 s | `overheat` at t≈10.8 s; not a crash |
+| `06_heliocentric` | a=1.5 AU, e=0.2, inc 5° around the Sun | 1 yr / 1 d | no events; long-horizon energy check |
+
+Notes:
+
+- The final CSV row of a scenario that dies is the **event time**, not a
+  multiple of `sample_dt`.
+- `03_node_burn` inserts the node before integrating and resolves it with
+  `prediction_compute` first (the game does this through the prediction
+  worker).  Resolving lazily from the current state would point the burn the
+  wrong way — this is recorded deliberately.
+- `05` uses an artificial 1200 K limit because the v1 default
+  (`SHIP_SKIN_TEMP_MAX_DEFAULT = 2e8 K`) makes overheat unreachable (see
+  [`docs/08-code-health.md`](../../docs/08-code-health.md)).
+- PRAAR `.pwz` files are kept as **legacy evidence**; v2 explicitly does not
+  read them (D012).  Compare against `*.state.json` / `*.history.csv`, not the
+  container.
+
+## Suggested v2 comparison tolerances (starting point for M1)
+
+| data | metric | starting tolerance |
+|---|---|---|
+| coast/eccentric/heliocentric/burn trajectories | per-sample position relative to |r| | ≤ 1e-6 (tighten once step policy matches) |
+| events | event time / position | ≤ 0.1 s / ≤ 10 m |
+| frames | transformed point, relative | ≤ 1e-6 |
+| predictions | sampled trail position, relative | ≤ 1e-6 |
+| saves | semantic state (`state.json`) | exact (text round-trip) |
+| legacy tests | same assertions | all pass |
+
+Tolerances are deliberately loose for the first M1 pass (event root-finding
+and step boundaries change); tighten per scenario once the C kernel is stable.
+
+## Regenerating
+
+Prerequisites: the v1 tree at `legacy-final`, the MSYS2/UCRT64 toolchain,
+`data/*.bsp` + `config/` in place, and a writable `/tmp` (on native Windows
+MinGW that means `D:\tmp`).  From a MSYS2 UCRT64 login shell:
+
+```bash
+bash tests/golden/gen/build_and_run.sh
+```
+
+The script rebuilds the v1 core objects if needed, compiles
+`gen/golden_gen.c` against them, regenerates every file above, runs the v1
+test suite into `legacy_tests.txt`, and rewrites `metadata.json`.
+
+**Do not regenerate after M1 starts**: the baseline is frozen.  If a golden
+file is found to be wrong, record the change and the reason in
+[`docs/13-decisions-log.md`](../../docs/13-decisions-log.md) before replacing
+it.

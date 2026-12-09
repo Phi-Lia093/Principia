@@ -1,0 +1,55 @@
+# M0 CI skeleton: the Rust workspace.  The C11 kernel (crates/core-sys/build.rs
+# via the `cc` crate) and the real renderer/UI dependencies are added in
+# M1/M3/M4; until then this workflow only proves the workspace is healthy on
+# Linux and Windows.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test + build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --all-targets
+      - run: cargo build --workspace --release
+
+  golden-data:
+    # The golden baseline is plain text and must stay parseable.  This is a
+    # cheap guard until the M1 Rust tests start consuming it.
+    name: golden data sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check golden files are present and parseable
+        run: |
+          test -f tests/golden/metadata.json
+          test -f tests/golden/scenarios/index.json
+          for f in tests/golden/scenarios/*/summary.json tests/golden/saves/roundtrip.json \
+                   tests/golden/predictions/prediction.json; do
+            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
+          done

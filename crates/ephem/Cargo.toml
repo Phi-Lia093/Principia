@@ -1,0 +1,8 @@
+[package]
+name = "principia-ephem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "JPL SPK/DAF parsing (memmap2) into segment descriptors for the C evaluator (M2)."

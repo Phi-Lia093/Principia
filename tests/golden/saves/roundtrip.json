@@ -1,0 +1,4 @@
+{
+  "world_a.pwz": {"write_ok": true, "read_ok": true, "probe_ok": true, "dt": 0, "dpos": 0, "dvel": 0, "probe_sim_time": 86400, "probe_n_ships": 1, "probe_scenario": "config/solar_system.json"},
+  "world_b.pwz": {"write_ok": true, "read_ok": true, "probe_ok": true, "dt": 0, "dpos": 0, "dvel": 0, "probe_sim_time": 86400, "probe_n_ships": 1, "probe_scenario": "config/solar_system.json"}
+}
