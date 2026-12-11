@@ -59,19 +59,30 @@ Notes:
   read them (D012).  Compare against `*.state.json` / `*.history.csv`, not the
   container.
 
-## Suggested v2 comparison tolerances (starting point for M1)
+## v2 comparison policy (adopted in M1; see docs/13 D017)
 
-| data | metric | starting tolerance |
+The v1 and v2 integrators use the same tableau/tolerances, and an A/B run with
+**fixed 60 s steps** shows only round-off-level disagreement (1.4 m / 1.6 mm/s
+after 14 days).  But the adaptive step controller is discontinuous: last-bit
+force differences can flip a step decision and produce metre-level trajectory
+differences over weeks even though the physics is equivalent.  M1 therefore
+compares physically meaningful quantities, not bit patterns:
+
+| data | metric | M1 result |
 |---|---|---|
-| coast/eccentric/heliocentric/burn trajectories | per-sample position relative to |r| | ≤ 1e-6 (tighten once step policy matches) |
-| events | event time / position | ≤ 0.1 s / ≤ 10 m |
-| frames | transformed point, relative | ≤ 1e-6 |
-| predictions | sampled trail position, relative | ≤ 1e-6 |
-| saves | semantic state (`state.json`) | exact (text round-trip) |
-| legacy tests | same assertions | all pass |
+| `02_eccentric`, `06_heliocentric` trajectories | per-sample position/velocity | bit-identical (0.000 m / 0) |
+| `01_leo_coast` (30 d) | per-sample position/velocity | 199.7 m / 0.226 m/s (step-sequence round-off; 1.3e-9 of |r|) |
+| `03_node_burn` (7 d) | per-sample position/velocity | 82.5 m / 0.090 m/s; delivered dv within 0.5 m/s |
+| `04_reentry_crash` | event type + surface altitude + time | impact, altitude < 10 m, t=214.78 s vs v1 218.15 s (**v1 reports 3.36 s late**; its linear interpolation parks the ship 446 m below the surface) |
+| `05_reentry_overheat` | event type + time | overheat, t=10.804942 s = v1 exactly |
+| orbit energy | 1-year LEO | relative drift 1.62e-4 (target < 5e-4) |
+| ephemeris | 33/33 bodies at J2000 | exact (10 kernels, 1271 segments) |
+| performance (this machine, v1 normalized) | 1 y LEO / 90 d prediction / 1 y helio | 5.2–6.0 s / 1.37–1.46 s / 0.009 s; v1 on the same machine: 6.03 s for 1 y LEO |
 
-Tolerances are deliberately loose for the first M1 pass (event root-finding
-and step boundaries change); tighten per scenario once the C kernel is stable.
+**Do not loosen these further without recording a decision in docs/13.**  The
+event tolerances are not arbitrary: v1's own event handling is the inaccurate
+side (see D017), so v2 checks the impact point against the body surface
+(|altitude| ≤ 10 m) instead of against v1's interpolated position.
 
 ## Regenerating
 

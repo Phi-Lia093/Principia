@@ -36,7 +36,8 @@
 | 10 | [核心积分器决策](10-integrator-decision.md) | 分层决策、实测性能/精度、选项矩阵、C 硬化清单、Rust 重写条件 | 技术决策 |
 | 11 | [本机验证记录](11-environment-and-verification.md) | 安装了什麼、命令、测试/构建/基准原始结果、未验证项、复现清单 | 复现/CI |
 | 12 | [**重置版计划**](12-reset-plan.md) | **v2 权威计划**：决策摘要、删除清单、C11 内核/FFI、纯文本数据、winit+glow+egui、M0–M7、验收与风险 | 所有人（按此执行） |
-| 13 | [决策日志](13-decisions-log.md) | D001–D015、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
+| 13 | [决策日志](13-decisions-log.md) | D001–D018、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
+| 14 | [M1 验收报告](14-m1-report.md) | C11 内核 + FFI 的交付物、复现命令、黄金/性能实测、偏差与 M2 交接 | 阶段验收 |
 
 ### 推荐阅读路径
 
@@ -73,7 +74,8 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步（M1）**：见 [13 决策日志](13-decisions-log.md) §4——抽取 C11 单船内核、`core-sys` FFI、用 `tests/golden/` 做第一批集成测试。
-2. **M0 已完成**：tag `legacy-final`、`tests/golden/` 明文基线（0.42 MB）、Cargo workspace + CI；详见 [13](13-decisions-log.md) §3 与 [tests/golden/README.md](../tests/golden/README.md)。
-3. 用真实 Linux（或 WSL2）跑一次旧实现 `make test`，验证 11 个 `--test-*` e2e 与 GL offscreen（仅旧实现分析用；v2 不保留这些 harness）。
-4. 资源许可清单（DDS/字体/内核来源）与制品库校验和（当前仅 `de440s` 来源可考）——v2 发布前必须解决。
+1. **v2 下一步（M2）**：见 [13 决策日志](13-decisions-log.md) §4——v2 数据 schema、zip 存档、Fluent、`sim` 世界装载；M1 验收见 [14](14-m1-report.md)。
+2. **M1 已完成**：C11 单船内核 + Rust FFI；黄金 6/6、能量 1.62e-4、同机性能与 v1 持平。
+3. **M0 已完成**：tag `legacy-final`、`tests/golden/` 明文基线（0.42 MB）、Cargo workspace + CI；详见 [13](13-decisions-log.md) §3 与 [tests/golden/README.md](../tests/golden/README.md)。
+4. 用真实 Linux（或 WSL2）跑一次旧实现 `make test`，验证 11 个 `--test-*` e2e 与 GL offscreen（仅旧实现分析用；v2 不保留这些 harness）。
+5. 资源许可清单（DDS/字体/内核来源）与制品库校验和（当前仅 `de440s` 来源可考）——v2 发布前必须解决。

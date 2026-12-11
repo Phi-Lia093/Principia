@@ -6,3 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "JPL SPK/DAF parsing (memmap2) into segment descriptors for the C evaluator (M2)."
+
+[dependencies]
+memmap2 = "0.9"
+principia-core-sys = { path = "../core-sys" }

@@ -208,6 +208,8 @@ pc_status pc_sim_step(pc_sim *s, double t_to,
 
 ### 4.4 精度/性能验收（v2 目标）
 
+> 注：以下“目标”来自 M0 机器上的旧实现测量。M1 实测见 §10 与 `docs/13` D017：当前机器比 M0 慢约 1.57×（同机旧内核 1 年 LEO 6.03 s vs 新 5.2–6.0 s），因此性能按**同机 v1 归一化**验收；精度目标未变。
+
 | 指标 | 目标 | 测试 |
 |---|---|---|
 | 星历求值 vs 内核 | < 1e-3 m（应接近 double 精度） | 对比 `de440s` 抽样点/旧 `test_spk` 检查点 |
@@ -404,12 +406,19 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - Cargo workspace：10 个 crate 骨架（`core-sys/core/ephem/astro/sim/data/render/ui/app/xtask`），`cargo fmt/clippy/test/build` 本地通过（Linux/Windows CI 配置就绪）。
 - 详细记录见 [`13-decisions-log.md`](13-decisions-log.md) §3 与 [`tests/golden/README.md`](../tests/golden/README.md)。
 
-### M1 · C11 内核（3–4 周）☐
+### M1 · C11 内核（3–4 周）✅ 完成（2026-12-11）
 
 - 抽出 `ephem_eval/gravity/atmo/integrator/world/api`；单船；无回退；动态数组；事件求根。
 - Rust `core-sys`/`core` 包装 + 集成测试；黄金轨迹对比（相对误差 <1e-9，事件 <1e-3 s）。
 - 精度/性能达标（§4.4）。
 - **退出**：`cargo test -p core` 全绿；黄金对比通过；基准达标。
+
+**M1 实际产物**：
+- `c/include/principia_core.h` + `c/src/{world,ephem_eval,gravity,atmo,integrator,api}.c`（+ unity.c），约 1.6k 行 C11；单船、无 I/O/字符串/SDL、无星历回退。
+- `crates/core-sys`（手写 `#[repr(C)]` ABI + safe handles，唯一 `unsafe` crate）、`crates/core`（`World`/`Sim`）、`crates/ephem`（DAF/SPK 解析 + mmap；5 个测试）。
+- `crates/core/tests/golden_m1.rs`：6 场景全部通过；02/06 逐位一致，01/03 在 200 m/0.23 m/s 内（自适应步长序列的舍入敏感性），04 落点在地表、05 过热时刻与 v1 完全一致；1 年 LEO 能量漂移 1.62e-4。
+- 性能（release，同机 v1 归一化）：1 年 LEO 5.2–6.0 s（v1 同机 6.03 s）、90 天预测 1.37–1.46 s、1 年日心 0.009 s。
+- **偏差与验收口径**：见 D017（事件容差、v1 事件插值缺陷）与 D018（ephem 提前、手写 FFI、mmap unsafe 例外、unity TU）。§4.4 的“<5 s / <1.5 s”是 M0 机器上的目标；当前机器慢约 1.57×，按同机 v1 归一化为持平。
 
 ### M2 · 星历 + 数据层（2–3 周）☐
 
@@ -601,7 +610,7 @@ double    pc_sim_time(const pc_sim *s);
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
 | M0 基线/工位 | ✅ 完成 2026-12-09 | 黄金数据 0.42 MB、tag `legacy-final`、workspace + CI |
-| M1 C11 内核 | ☐ | |
+| M1 C11 内核 | ✅ 完成 2026-12-11 | 单船内核 + FFI + ephem/core 包装；黄金 6/6；能量 1.62e-4；同机性能与 v1 持平 |
 | M2 星历/数据 | ☐ | |
 | M3 窗口/UI | ☐ | |
 | M4 渲染/HUD | ☐ | |

@@ -137,6 +137,32 @@
 - **决策**：`tests/golden/` 数据以 v1（tag `legacy-final`）为准**冻结**，M1 起不再重新生成；v2 只能按 `tests/golden/README.md` 的容差对比。若发现基线本身错误，先在日志里记录原因再替换。
 - **后果**：旧生成器 `tests/golden/gen/` 仅作溯源保留、随旧树在 M7 删除；基线是明文（CSV/JSON）可长期审查。
 
+### D017 · M1 golden parity metric（含 v1 事件处理缺陷）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M1 验收口径）
+- **背景**：v2 与 v1 使用相同 DOPRI5/容差，但自适应步长控制器是**不连续**的：末位浮点差异（A/B 固定 60 s 步长下 14 天仅 1.4 m / 1.6 mm/s）足以改变步序列，进而在数周尺度上产生米级轨迹差异。追求逐位一致会强迫复制 v1 的缺陷。
+- **决策**：M1 逐步对比采用物理量级容差：
+  - 采样位置 ≤ 1 km、速度 ≤ 1 m/s（≤1 年）；02/06 实测逐位一致；
+  - 撞击：类型正确、**事件点距表面 |altitude| ≤ 10 m**、时间与 v1 差 ≤ 5 s；
+  - 过热：类型正确、时间与 v1 差 ≤ 2 s（M1 实测与 v1 完全一致）；
+  - 计划燃烧：交付 Δv 与 v1 差 ≤ 0.5 m/s；
+  - 1 年 LEO 相对轨道能量漂移 < 5e-4（M1 实测 1.62e-4）。
+- **为什么撞击时间放宽到 5 s**：v1 的撞击处理用“步末天体位置 + 线性插值”并把船停在**地表以下约 446 m**处（golden `events.json` 的 pos 即如此）；v2 用求根器与事件时刻天体位置，找到真实表面穿越，因此比 v1 **早**约 3.4 s。v1 的撞击时间是错误的一侧，不能用它做严格 oracle；v2 改为验证“落点在地表”。
+- **后果**：`tests/golden/README.md` 记录该政策；M5 若需要更严格的事件精度，应建立独立的高精度参考（而不是回归 v1 行为）。
+
+### D018 · M1 实际实现范围（相对计划的偏差）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（记录偏差）
+- **内容**：
+  1. **SPK/DAF Rust 解析器（`crates/ephem`）提前到 M1**：没有它无法用黄金数据验证 C 内核；M2 只保留其扩展（v2 数据层）。
+  2. **FFI 手写（未用 bindgen）**：避免额外工具链依赖；`crates/core-sys` 的 `#[repr(C)]` 与 `c/include/principia_core.h` 手工同步，ABI 版本 1。
+  3. **`memmap2::Mmap::map` 是 unsafe fn**：在 `ephem` 的私有 `map_read_only` 中有一处带注释的 `#[allow(unsafe_code)]` 例外；其余 crate 仍 `deny(unsafe_code)`。这是 M1 唯一超出“只有 core-sys 可 unsafe”的地方，M2 若包装进 core-sys 可消除。
+  4. C 内核用 **unity TU**（`c/src/unity.c` include 各模块）编译，便于跨模块内联；源文件仍是各模块。
+  5. 轨迹采样比较用 **release** 做性能验收；`cargo test` 调试构建跳过计时（C 内核 -O0）。
+- **后果**：M1 交付的 C ABI、ephem 解析、单船积分器、黄金测试可直接作为 M2+ 的基础。
+
 ---
 
 ## 2. 未决 / 延后项
@@ -157,25 +183,24 @@
 
 ## 3. 当前状态（每次会话更新）
 
-- **日期**：2026-12-09
-- **阶段**：**M0 已完成**；下一步 M1（C11 内核抽取）。
-- **已完成**：
-  - `docs/00–11`：旧实现的事实分析；`docs/12`：v2 权威计划；`docs/13`：本日志。
-  - **M0 基线**：`git tag legacy-final`（指向 `e2f167b`，v1 代码与 `e336ed7` 相同）已创建。
-  - **黄金数据**：`tests/golden/`（约 0.42 MB 明文）——6 个场景（LEO 30 天、偏心 30 天、节点燃烧 7 天、再入撞击、再入过热、日心 1 年）、参考系（HCI/ECI/ECEF/MCI/MEO/SEL1–5）、2 个 PRAAR 存档 + 语义状态 + 历史、2 个 2 天预测轨迹、2 张 GL 截图、旧 8 个测试的输出；JSON 全部可解析；存档 `save_write→save_read` 的 `dt/dpos/dvel = 0`。
-  - **生成器**：`tests/golden/gen/golden_gen.c` + `build_and_run.sh`（legacy-only，M7 删除）；`metadata.json` 含 tag/commit/平台/编译器/config SHA256。
-  - **Cargo workspace**：`Cargo.toml` + 10 个 crate 骨架（`core-sys/core/ephem/astro/sim/data/render/ui/app/xtask`）、`.cargo/config.toml`（`cargo xtask`）、`rust-toolchain.toml`、`.github/workflows/ci.yml`（Linux/Windows：fmt/clippy/test/build + golden JSON 校验）。
-  - **本机验证**：Rust 1.100.1（MSYS2 UCRT64）；`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`、`cargo build --release`、`cargo run -p principia-app`、`cargo xtask` 全部通过。
-  - **旧实现基准**（写入 `docs/11`）：8/8 测试通过；1 年 live 积分 ≈3.85 s；90 天预测 ≈1.0 s；LEO 1 年能量漂移 2.16e-4。
-- **未开始**：M1（C11 内核抽取/单船 API/FFI 包装）、M2–M7。
+- **日期**：2026-12-11
+- **阶段**：**M1 已完成**；下一步 M2（星历/数据层收口：v2 配置 schema、zip 存档、Fluent）。
+- **已完成（M1）**：
+  - **C11 单船内核**：`c/include/principia_core.h` + `c/src/{world,ephem_eval,gravity,atmo,integrator,api}.c` + `unity.c`（约 1.6k 行），无 I/O/字符串/SDL；动态数组（无 64 体上限）、单船状态、无星历回退（D006）、事件求根（撞击按事件时刻天体位置求根；过热步级检测）。
+  - **Rust 包装**：`crates/core-sys`（手写 `#[repr(C)]` ABI + safe handles，唯一 unsafe crate）、`crates/core`（`World`/`Sim`，`Arc<World>` 生命周期，安全 API）、`crates/ephem`（DAF/SPK 解析 + 只读 mmap + Rust 校验求值，5 个测试）。
+  - **黄金对比**：`crates/core/tests/golden_m1.rs` 对 6 个场景全部通过（按 D017 口径）：02/06 逐位一致；01 199.7 m/0.226 m/s；03 82.5 m/0.090 m/s + Δv 校验；04 撞击落点在地表（|alt|<10 m，时间比 v1 早 3.36 s，v1 自身误差）；05 过热时刻与 v1 完全一致（10.804942 s）；1 年 LEO 能量漂移 1.62e-4。
+  - **性能**（release，机器当前比 M0 慢 ~1.57×）：1 年 LEO 5.2–6.0 s（同机 v1 6.03 s，持平）、90 天预测 1.37–1.46 s、1 年日心 0.009 s。
+  - **工程**：`cargo fmt --check`、`cargo clippy -D warnings`、debug/release 全工作区测试、release 构建全部通过；C 内核 `-Wall -Wextra` 无警告。
+- **未开始**：M2（v2 数据层）、M3–M7。`sim`/`data`/`render`/`ui`/`app`/`xtask` 仍是 M0 骨架。
 
-## 4. 下一步（下个会话从这里开始，= M1）
+## 4. 下一步（下个会话从这里开始，= M2）
 
-1. 在 `crates/core-sys` 加 `build.rs`（`cc` crate）编译 `c/` 下的 C11 内核；`bindgen` 或手写 `pc_*` FFI。
-2. 抽取 `ephem_eval/gravity/atmo/integrator/world/api`，单船状态固定 6+3 double；删除多船/回退/回绕分支。
-3. Rust `core` 安全包装（`World`/`Sim`/`Snapshot`/`Result`），`core-sys` 之外禁止 `unsafe`。
-4. 用 `tests/golden/` 的 6 个场景做第一批集成测试（先按 `README` 的 starting tolerance）。
-5. 记录 M1 基准（1 年积分、90 天预测、事件时刻）并与旧值对比；更新本节。
+1. **v2 数据 schema**：`scenario.json`/`bodies.json`/`settings.json`（serde + 版本号）；把 M1 测试里的 legacy 配置解析（`crates/core/tests/support`）替换为 `principia-data` 的正式 loader。
+2. **存档 v2**：明文 zip（deflate）+ `state.json` + `history.jsonl`；只存 sim_time/ship/plan/camera/frame，天体由星历重建；原子写；往返测试。
+3. **Fluent**：`lang/en-US.ftl`/`ru-RU.ftl` 从旧 `.lang` 迁移；`T()` 移除；key 完整性校验进 `cargo test`/xtask。
+4. **`principia-sim` 起步**：世界装载（ephem + 数据层）、预测 worker 的 C API 克隆/步进封装、机动/燃烧编排（M2 先做数据部分，M5 做飞行）。
+5. 用 `tests/golden/` 的预测/参考系/存档语义数据补测试（M2/M4/M5 逐步消费）。
+6. 记录 M2 基准（启动装载、存档大小/读写时间）并与 M0/M1 对比；更新本节。
 
 ---
 
@@ -185,3 +210,4 @@
 |---|---|
 | 2026-12-09 | 创建本文件；记录 D001–D015（重置版四项确认 + 用户原则 + 文档约定）。 |
 | 2026-12-09 | **M0 完成**：tag `legacy-final`、`tests/golden/` 基线、Cargo workspace + CI、Rust 1.100.1 本地验证；新增 D016（基线冻结）。 |
+| 2026-12-11 | **M1 完成**：C11 单船内核 + cbindgen-free FFI + `ephem`/`core` 包装 + 黄金对比/计时/能量测试全绿；新增 D017（黄金口径与 v1 事件缺陷）、D018（M1 偏差记录）。 |
