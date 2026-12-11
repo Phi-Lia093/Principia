@@ -342,6 +342,45 @@ pub fn list_worlds(dir: &Path) -> DataResult<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Manifest + savepoint slot list for a world archive.
+#[derive(Debug, Clone)]
+pub struct WorldSummary {
+    pub manifest: SaveManifest,
+    pub savepoints: Vec<String>,
+}
+
+pub fn world_summary(path: &Path) -> DataResult<WorldSummary> {
+    Ok(WorldSummary {
+        manifest: read_manifest(path)?,
+        savepoints: list_savepoints(path)?,
+    })
+}
+
+/// Rename a world (updates the manifest; all savepoints are preserved).
+pub fn rename_world(path: &Path, new_name: &str) -> DataResult<()> {
+    let name = new_name.trim();
+    if name.is_empty() {
+        return Err(DataError::invalid("save: world name must not be empty"));
+    }
+    if name.chars().count() > 80 {
+        return Err(DataError::invalid("save: world name is too long (max 80)"));
+    }
+    let mut manifest = read_manifest(path)?;
+    let slots = list_savepoints(path)?;
+    let mut savepoints = Vec::with_capacity(slots.len());
+    for slot in &slots {
+        savepoints.push(read_savepoint(path, slot)?);
+    }
+    manifest.name = name.to_string();
+    manifest.created_unix = now_unix();
+    write_world(path, &manifest, &savepoints)
+}
+
+/// Delete a world archive.  The caller is responsible for confirmation.
+pub fn delete_world(path: &Path) -> DataResult<()> {
+    std::fs::remove_file(path).map_err(|e| DataError::io(path, e))
+}
+
 fn check_save_version(found: u32) -> DataResult<()> {
     if found != SAVE_FORMAT_VERSION {
         return Err(DataError::Version {
@@ -494,6 +533,41 @@ mod tests {
         let err = write_world(&path, &manifest, &[sp]).unwrap_err();
         assert!(matches!(err, DataError::Invalid(_)));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn rename_and_delete_world() {
+        let path = temp_path("rename");
+        let manifest = SaveManifest {
+            format_version: SAVE_FORMAT_VERSION,
+            world_id: "w".into(),
+            name: "before".into(),
+            created_unix: 0,
+            app_version: "t".into(),
+            scenario: "s".into(),
+            kernels: vec![],
+            savepoints: vec![],
+        };
+        let mut hist = History::default();
+        for i in 0..5 {
+            hist.push(i as f64, [i as f64; 3]);
+        }
+        let sp = Savepoint {
+            slot: "latest".into(),
+            state: sample_state(),
+            history: hist,
+        };
+        write_world(&path, &manifest, std::slice::from_ref(&sp)).unwrap();
+        let summary = world_summary(&path).unwrap();
+        assert_eq!(summary.manifest.name, "before");
+        assert_eq!(summary.savepoints, vec!["latest"]);
+        rename_world(&path, "after").unwrap();
+        let summary = world_summary(&path).unwrap();
+        assert_eq!(summary.manifest.name, "after");
+        assert_eq!(read_history(&path, "latest").unwrap().points.len(), 5);
+        delete_world(&path).unwrap();
+        assert!(!path.exists());
+        assert!(read_manifest(&path).is_err());
     }
 
     #[test]

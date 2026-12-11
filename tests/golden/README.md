@@ -30,8 +30,25 @@ saves/roundtrip.json           save_write -> save_read comparison (dt/dpos/dvel 
 predictions/coast.csv          2-day unperturbed ship trail sampled every 600 s
 predictions/plan.csv           2-day plan (perturbed) ship trail every 600 s
 predictions/prediction.json    resolved impulse, burn time, impact markers
-screenshots/*.png              two v1 GL 3.3 frames (default view, Earth zoom)
+screenshots/default.png        v1 GL 3.3 frame (default view)
+screenshots/earth_zoom.png     v1 GL 3.3 frame (Earth zoom)
+screenshots/m3_*.png           v2 M3 UI baseline (see below)
 ```
+
+### v2 M3 UI baseline (2026-12-11)
+
+`m3_title.png`, `m3_new.png`, `m3_load.png`, `m3_settings.png`,
+`m3_settings_ru.png`, `m3_ingame.png` are 2560×1600 (2× DPI on the recording
+machine, 1280×800 logical).  Regenerate with the v2 app:
+
+```bash
+cargo run --release -p principia-app -- --screenshot tests/golden/screenshots/m3_title.png --frames 5 --screen title
+cargo run --release -p principia-app -- --screenshot tests/golden/screenshots/m3_settings.png --frames 5 --screen settings
+cargo run --release -p principia-app -- --screenshot tests/golden/screenshots/m3_settings_ru.png --frames 5 --screen settings --language ru-RU
+```
+
+The screenshot flag is a real window + GL frame captured with `glReadPixels`
+(not a software mock); M4 will replace this with the 3D renderer baseline.
 
 ## Scenarios
 

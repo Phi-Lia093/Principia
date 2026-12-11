@@ -6,3 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "egui screens/panels/HUD overlay (M3/M4)."
+
+[dependencies]
+egui = "0.31"
+principia-data = { path = "../data" }

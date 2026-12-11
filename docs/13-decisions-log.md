@@ -192,6 +192,18 @@
 - **验收**：golden `world_a.state.json` + `world_a.history.csv` 的语义状态/781 个历史点逐位往返；100k 历史点往返（1.22 MB）；损坏/版本错误有测试。
 - **后果**：M6 的存档 UI/自动存档可直接用 `write_world/read_savepoint/list_worlds`；按槽位增量更新（不重写全档）留到 M6。
 
+### D021 · M3 窗口/UI 外壳（egui 架构、设置与截图）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M3）
+- **技术栈**：winit 0.30 + glutin 0.32 + glow 0.16 + egui 0.31（egui-winit/egui_glow）。er 0.38 需要更高 MSRV/API 变动，先固定在 0.31；M4 渲染器共用 `glow::Context`。
+- **架构**：`principia-ui` 是 **纯模型 + Command**（`UiModel`/`Screen`/`Command`），不打开窗口、不做 I/O 到 sim；`principia-app` 持有窗口/GL/egui/sim，执行命令（加载 sim、保存设置、删除/重命名世界、退出）。这样 UI 逻辑可无头测试，M4/M5 可复用。
+- **屏幕**：Title、NewWorld（场景摘要）、LoadWorld（世界列表）、Saves（存档点选择 + 世界改名/删除）、Settings（语言/热键重绑定）、InGame（M3 仅文本状态，渲染 M4）。原计划的 WorldMenu 合并进 LoadWorld；存档点改名/删除留 M6。
+- **设置**：仍为外部 `config/v2/settings.json`；Save 按钮显式写盘并重载 i18n；语言切换立即生效但不写盘，直到 Save（M6 再考虑退出自动保存）。热键捕获用 winit 逻辑键名（`Key::Character` 大写、命名键映射）；真实动作在 M5。
+- **截图基准**：app 的 `--screenshot PATH --frames N --screen title|new|load|settings|saves|ingame [--language CODE]` 创建真实窗口，egui 绘制后用 `glReadPixels` 读回并写 PNG；基准图存 `tests/golden/screenshots/m3_*.png`（2560×1600，2× DPI）。这是 M4 截图回归的入口。
+- **unsafe 例外**：`principia-app` 的 GL context/surface 创建（glutin 的 unsafe API）是 v2 Rust shell 中除 core-sys/ephem mmap 之外的第三处；集中在 `crates/app/src/gl_setup.rs` 并带注释。
+- **未做**：渲染/相机/轨迹（M4）、sim 推进/飞行（M5）、存档槽增量写（M6）、设置退出自动保存（M6）。
+
 ---
 
 ## 2. 未决 / 延后项
@@ -213,26 +225,24 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-11
-- **阶段**：**M2 已完成**；下一步 M3（winit/egui 窗口外壳 + 输入/设置 + i18n 接线）。
-- **已完成（M2）**：
-  - **v2 数据层 `principia-data`**：`Scenario`/`Bodies`/`Settings` serde schema（version=2、路径相对 data root、密集校验）；JSON 读写用 `float_roundtrip`；`Settings` 外部文件缺省/保存；18 个可重绑定热键动作。
-  - **存档 v2**：ZIP + `manifest.json` + `savepoints/<slot>/{state.json,history.jsonl}`；原子里程碑写；slot 校验；版本错误；`list_worlds`/`read_savepoint`。golden 语义状态/历史逐位往返（781 点，29 KB）；100k 点 1.22 MB。
-  - **Fluent i18n**：`en-US.ftl`（290 key）/`ru-RU.ftl`（180 key，缺省回退 en-US）；缺失语言/消息回退；key 对账（legacy 转换无丢失）。
-  - **`xtask`**：`gen-config`（旧 config → `config/v2`）、`i18n-import`（`.lang` → `.ftl`）、`validate`（配置/星历覆盖/设置/语言）。
-  - **`principia-sim` 装载层**：`load()`（scenario+bodies+10 kernels，D006 覆盖校验）→ `LoadedScenario::into_simulation()`（C 描述符构建）；`Simulation` 提供 state/time/step/thrust/prediction-clone；missing kernel/coverage 报错。
-  - **测试迁移**：黄金 6 场景从 `crates/core/tests` 迁到 `crates/sim/tests/golden_m1.rs`，改用 v2 loader 后结果不变（01 199.7 m/0.226 m/s、02/06 逐位、03 82.5 m/0.090 m/s、04 落点在地表、05 过热一致）；新增 `real_system`（33/33 天体 J2000 与 golden 逐位一致，模拟器 34 体可步进）。
-  - **M2 基准**（release，当前机器）：世界装载 **0.001 s**（33 体/10 内核/1271 段）；构建 <1 ms；1 天步进 0.011 s；10k 历史存档 51,398 B（写 8 ms/读 2 ms）；1 年 LEO 3.802 s、90 天预测 0.916 s。
-  - **工程**：fmt/clippy（-D warnings）/debug+release 全工作区测试/release 构建/`cargo xtask validate`/app smoke 全部通过。
-- **未开始**：M3–M7。`render`/`ui`/`app` 仍是骨架；参考系/预测/存档 golden 的参考系/预测部分留 M4/M5。
+- **阶段**：**M3 已完成**；下一步 M4（glow 3D 渲染 + HUD，嵌入 egui）。
+- **已完成（M3）**：
+  - **`principia-ui`**：`UiModel`/`Screen`/`Command` + egui 屏幕（Title/NewWorld/LoadWorld/Saves/Settings/InGame）；世界列表/存档点选择/改名/删除命令；语言与热键草稿；6 个无头测试。
+  - **`principia-app`**：winit/glutin/glow/egui 单窗口；GL 3.3；`--screenshot/--frames/--screen/--language` 冒烟/截图 CLI；Settings 显式保存；语言即时切换；热键捕获；真实太阳系可加载到 InGame。
+  - **数据**：`rename_world`/`delete_world`/`world_summary` + 测试；Fluent +44 M3 key（en/ru 均有）。
+  - **截图基准**：`tests/golden/screenshots/m3_{title,new,load,settings,settings_ru,ingame}.png`（真实 GL，2560×1600）。
+  - **基准**：release 启动 + 5 帧 + PNG 捕获 **0.21–0.24 s**（Windows，本机）。
+  - **工程**：fmt/clippy（-D warnings）/debug+release 全工作区测试/release 构建/`xtask validate`/截图 CLI 全部通过。
+- **未开始**：M4–M7。`render` 仍是骨架；InGame 只有文本状态。
 
-## 4. 下一步（下个会话从这里开始，= M3）
+## 4. 下一步（下个会话从这里开始，= M4）
 
-1. **窗口外壳**：winit + glutin + glow + egui（D001）；`app` 主循环；窗口尺寸/标题来自 `Settings`，关闭时保存 settings。
-2. **输入/设置**：把 `Settings.hotkeys`（`HOTKEY_ACTIONS` 的 primary/secondary）映射到 winit 键；实现暂停/时间倍率/面板开关等 UI 动作；设置文件读写往返。
-3. **i18n 接线**：`data::I18n` 的 `text()` 包装替换旧 `T()`；语言切换（en-US/ru-RU）即时生效；缺失 key 警告。
-4. **基础画布**：egui 菜单（开始/设置/退出）+ 空场景；用 `principia-sim` 装载真实世界并显示体数/时间（渲染器仍 M4，可先画简单 egui 文本）。
-5. **验收**：窗口可开/关、设置持久化、语言切换、加载真实太阳系不崩溃；`cargo test`/clippy/fmt/CI 绿。
-6. 记录 M3 基准（启动到首帧、egui UI 帧时间）并更新本节。
+1. **渲染器（`principia-render`）**：glow GL 3.3；球体 impostor、星体颜色/缩放、轨迹、对数深度；相机（轨道/缩放/跟随）。
+2. **HUD**：egui overlay 嵌入；速度/Δv/高度/温度/Ap-Pe/节点标记；与 InGame 屏幕共用 egui context。
+3. **参考系**：消费 `tests/golden/frames/` 的 HCI/ECI/ECEF/MCI/MEO/SEL1–5 数据；`astro` 实现变换/轨道量（M4 视觉验收）。
+4. **截图回归**：用 M3 的 `--screenshot` 入口 + v1 基准图（`tests/golden/screenshots/default.png`/`earth_zoom.png`）比较允许差异；记录帧时间。
+5. **验收**：60 fps @1280×800（目标 GPU）；真实太阳系可看；不破坏 M3 UI/设置/i18n。
+6. 记录 M4 基准并更新本节。
 
 ---
 
@@ -244,3 +254,4 @@
 | 2026-12-09 | **M0 完成**：tag `legacy-final`、`tests/golden/` 基线、Cargo workspace + CI、Rust 1.100.1 本地验证；新增 D016（基线冻结）。 |
 | 2026-12-11 | **M1 完成**：C11 单船内核 + cbindgen-free FFI + `ephem`/`core` 包装 + 黄金对比/计时/能量测试全绿；新增 D017（黄金口径与 v1 事件缺陷）、D018（M1 偏差记录）。 |
 | 2026-12-11 | **M2 完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask gen-config/i18n-import/validate`、`sim` 装载层；黄金测试迁到 sim 并通过；新增 D019（数据布局/float_roundtrip）、D020（存档格式）。 |
+| 2026-12-11 | **M3 完成**：winit/glutin/glow/egui 窗口外壳、6 屏幕、设置/热键/语言、世界管理、真实 GL 截图基准；新增 D021（UI 架构与截图入口）。 |

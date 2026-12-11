@@ -11,11 +11,11 @@ M0 skeleton mapping (authoritative plan: [`docs/12-reset-plan.md`](../docs/12-re
 | `sim` | world loading + single-ship session; prediction worker/plans/trails later | ✅ M2（基础） |
 | `data` | JSON config/settings, zip saves + JSONL history, Fluent i18n | ✅ M2 |
 | `render` | glow GL 3.3 renderer: spheres, trails, atmosphere, screenshots | M4 |
-| `ui` | egui screens/panels/HUD overlay | M3/M4 |
-| `app` | binary: winit/glutin loop, screen state machine, controllers | M3–M6 |
+| `ui` | egui screens/panels/HUD overlay; pure model + commands | ✅ M3 |
+| `app` | binary: winit/glutin/glow/egui shell, settings, screenshots | ✅ M3 |
 | `xtask` | `gen-config`/`i18n-import`/`validate` (M2), `package` (M6) | ✅ M2 |
 
-M1 status: C11 kernel + FFI are in place (M2 moved the golden tests to `crates/sim/tests`). See [`docs/14-m1-report.md`](../docs/14-m1-report.md) and [`docs/15-m2-report.md`](../docs/15-m2-report.md).
+M3 status: the egui shell, settings/hotkeys/i18n and world-management screens are in place; renderer/HUD arrive in M4. See [`docs/16-m3-report.md`](../docs/16-m3-report.md).
 
 Conventions:
 

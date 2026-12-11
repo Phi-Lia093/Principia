@@ -5,7 +5,19 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Game binary: winit/glutin loop, screen state machine, controllers (M3-M6)."
+description = "Game binary: winit/glutin loop, egui shell, screen state machine, controllers (M3-M6)."
 
 [dependencies]
 principia-core = { path = "../core" }
+principia-data = { path = "../data" }
+principia-sim = { path = "../sim" }
+principia-ui = { path = "../ui" }
+winit = "0.30"
+glutin = "0.32"
+glutin-winit = "0.5"
+glow = "0.16"
+egui = "0.31"
+egui-winit = "0.31"
+egui_glow = "0.31"
+raw-window-handle = "0.6"
+png = "0.17"

@@ -436,12 +436,20 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - 基准（release）：装载 0.001 s、1 天步进 0.011 s、10k 历史存档 51 KB（写 8 ms/读 2 ms）、golden 存档 781 点 29 KB、100k 点 1.22 MB。
 - 偏差/决策：D019（`config/v2` 迁移布局、serde_json `float_roundtrip`）、D020（存档 ZIP 结构）。
 
-### M3 · 窗口/UI 骨架（3 周）☐
+### M3 · 窗口/UI 骨架（3 周）✅ 完成（2026-12-11）
 
 - winit + glutin + glow + egui 单窗口；Title/WorldMenu/WorldSaves/Launch/Settings 屏幕。
 - 设置：语言切换（Fluent）、热键重绑定（自有 key 名）、持久化。
 - 世界管理 UI：列表/改名/删除/保存点选择（不依赖 sim 也能跑通）。
 - **退出**：无 sim 也能启动到各屏幕；设置往返；截图基准。
+
+**M3 实际产物**：
+- `principia-ui`：纯 `UiModel`（导航、设置草稿、世界/存档列表、重绑定状态）+ `Command` + egui 屏幕（Title/NewWorld/LoadWorld/Saves/Settings/InGame）；6 个模型/无头绘制测试。
+- `principia-app`：winit 0.30 + glutin 0.32 + glow 0.16 + egui 0.31 单窗口外壳；GL 3.3 context；egui 绘制；`--screenshot/--frames/--screen/--language` 截图/冒烟模式；设置 Save 持久化到 `config/v2/settings.json`；语言切换即时重载 Fluent；热键捕获（winit 逻辑键）。
+- 数据层：世界 `rename_world`/`delete_world`/`world_summary` + 测试；Fluent 新增 44 个 M3 key（en/ru）。
+- 截图基准：`tests/golden/screenshots/m3_{title,new,load,settings,settings_ru,ingame}.png`（真实 GL 帧，2560×1600 @2× DPI）。
+- 基准：release 启动 + 5 帧 + PNG 捕获 **0.21–0.24 s**（本机，Windows GL）。
+- 偏差：M3 计划中的 WorldMenu 合并进 LoadWorld；存档点重命名/删除留 M6；设置不做退出自动保存（Save 按钮显式保存）。见 D021。
 
 ### M4 · 3D 渲染 + HUD（4 周）☐
 
@@ -621,7 +629,7 @@ double    pc_sim_time(const pc_sim *s);
 | M0 基线/工位 | ✅ 完成 2026-12-09 | 黄金数据 0.42 MB、tag `legacy-final`、workspace + CI |
 | M1 C11 内核 | ✅ 完成 2026-12-11 | 单船内核 + FFI + ephem/core 包装；黄金 6/6；能量 1.62e-4；同机性能与 v1 持平 |
 | M2 星历/数据 | ✅ 完成 2026-12-11 | v2 schema + ZIP 存档 + Fluent + `xtask gen-config/i18n-import/validate` + `sim` 装载；黄金 6/6、真实太阳系 33/33 |
-| M3 窗口/UI | ☐ | |
+| M3 窗口/UI | ✅ 完成 2026-12-11 | winit/glutin/glow/egui 外壳 + 6 屏幕 + 设置/热键/语言 + 世界管理；真实 GL 截图基准 |
 | M4 渲染/HUD | ☐ | |
 | M5 飞行/预测 | ☐ | |
 | M6 存档/打包 | ☐ | |

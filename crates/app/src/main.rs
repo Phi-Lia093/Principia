@@ -1,12 +1,11 @@
-//! Game binary: winit/glutin loop, screen state machine, controllers (M3-M6).
-//!
-//! M0 skeleton: verifies the workspace links; M3 replaces this with the
-//! winit/glutin/egui application.
+//! Game binary: winit/glutin/egui shell (M3).
+
+mod app;
+mod gl_setup;
 
 fn main() {
-    println!(
-        "principia {} (app skeleton, kernel ABI {})",
-        env!("CARGO_PKG_VERSION"),
-        principia_core::abi_version()
-    );
+    if let Err(e) = app::run() {
+        eprintln!("principia: {e}");
+        std::process::exit(1);
+    }
 }
