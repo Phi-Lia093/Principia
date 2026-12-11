@@ -1641,6 +1641,7 @@ dependencies = [
  "png 0.17.16",
  "principia-core",
  "principia-data",
+ "principia-render",
  "principia-sim",
  "principia-ui",
  "raw-window-handle",
@@ -1689,11 +1690,15 @@ dependencies = [
 [[package]]
 name = "principia-render"
 version = "0.0.0+m0"
+dependencies = [
+ "glow",
+]
 
 [[package]]
 name = "principia-sim"
 version = "0.0.0+m0"
 dependencies = [
+ "principia-astro",
  "principia-core",
  "principia-data",
  "principia-ephem",

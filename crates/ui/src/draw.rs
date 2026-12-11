@@ -8,17 +8,32 @@ use crate::model::{Command, RebindSlot, Screen, UiModel};
 
 pub fn draw(ctx: &Context, model: &mut UiModel, i18n: &I18n) -> Vec<Command> {
     let mut cmds = Vec::new();
-    egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
-        draw_status(ui, model, i18n);
+    let in_game = model.screen == Screen::InGame;
+    let status_frame = egui::Frame::default().fill(if in_game {
+        egui::Color32::TRANSPARENT
+    } else {
+        ctx.style().visuals.panel_fill
     });
-    egui::CentralPanel::default().show(ctx, |ui| match model.screen {
-        Screen::Title => draw_title(ui, model, i18n, &mut cmds),
-        Screen::NewWorld => draw_new_world(ui, model, i18n, &mut cmds),
-        Screen::LoadWorld => draw_load_world(ui, model, i18n, &mut cmds),
-        Screen::Saves => draw_saves(ui, model, i18n, &mut cmds),
-        Screen::Settings => draw_settings(ui, model, i18n, &mut cmds),
-        Screen::InGame => draw_in_game(ui, model, i18n, &mut cmds),
+    let central_frame = egui::Frame::default().fill(if in_game {
+        egui::Color32::TRANSPARENT
+    } else {
+        ctx.style().visuals.panel_fill
     });
+    egui::TopBottomPanel::bottom("status_bar")
+        .frame(status_frame)
+        .show(ctx, |ui| {
+            draw_status(ui, model, i18n);
+        });
+    egui::CentralPanel::default()
+        .frame(central_frame)
+        .show(ctx, |ui| match model.screen {
+            Screen::Title => draw_title(ui, model, i18n, &mut cmds),
+            Screen::NewWorld => draw_new_world(ui, model, i18n, &mut cmds),
+            Screen::LoadWorld => draw_load_world(ui, model, i18n, &mut cmds),
+            Screen::Saves => draw_saves(ui, model, i18n, &mut cmds),
+            Screen::Settings => draw_settings(ui, model, i18n, &mut cmds),
+            Screen::InGame => crate::hud::draw_in_game(ui, model, i18n, &mut cmds),
+        });
     cmds
 }
 
@@ -285,38 +300,5 @@ fn rebind_label(
         i18n.text("m3_press_key")
     } else {
         current.to_string()
-    }
-}
-
-fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Vec<Command>) {
-    ui.heading(i18n.text("m3_in_game"));
-    ui.add_space(8.0);
-    if let Some(info) = model.in_game_info() {
-        ui.label(format!("{}: {}", i18n.text("m3_world_name"), info.name));
-        ui.label(format!("{}: {}", i18n.text("m3_bodies"), info.bodies));
-        ui.label(format!(
-            "{}: {}",
-            i18n.text("m3_time"),
-            format_sim_time(info.sim_time)
-        ));
-    } else {
-        ui.label(i18n.text("m3_loading"));
-    }
-    ui.add_space(16.0);
-    if ui.button(i18n.text("m3_back")).clicked() {
-        cmds.push(Command::Back);
-    }
-}
-
-fn format_sim_time(t: f64) -> String {
-    if !t.is_finite() {
-        return "?".to_string();
-    }
-    if t.abs() < 3600.0 {
-        format!("{t:.1} s")
-    } else if t.abs() < 86400.0 {
-        format!("{:.3} h", t / 3600.0)
-    } else {
-        format!("{:.3} d", t / 86400.0)
     }
 }

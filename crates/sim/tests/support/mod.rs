@@ -121,10 +121,16 @@ pub struct PlanJson {
     pub flight_plan: Vec<PlanNodeJson>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct PlanNodeJson {
     pub burn_time: f64,
     pub dv: [f64; 3],
+    #[serde(default)]
+    pub dv_tnb: Option<[f64; 3]>,
+    #[serde(default)]
+    pub firing_center: Option<i32>,
+    #[serde(default)]
+    pub dv_axes: Option<[[f64; 3]; 3]>,
     #[serde(default)]
     pub executed: bool,
 }
@@ -154,6 +160,7 @@ pub struct ScenarioData {
     pub sample_dt: f64,
     pub rows: Vec<TrajectoryRow>,
     pub plan: Option<PlanNodeJson>,
+    pub flight_plan: Vec<PlanNodeJson>,
     pub expected_events: Vec<EventJson>,
     pub dv_used_expected: Option<f64>,
     pub ship_mass: f64,
@@ -234,7 +241,8 @@ pub fn load_scenario(root: &Path, id: &str) -> Result<ScenarioData, String> {
         duration: golden.duration,
         sample_dt: golden.sample_dt,
         rows,
-        plan: plan.and_then(|p| p.flight_plan.into_iter().next()),
+        plan: plan.as_ref().and_then(|p| p.flight_plan.first().cloned()),
+        flight_plan: plan.map(|p| p.flight_plan).unwrap_or_default(),
         expected_events: expected_events.events,
         dv_used_expected,
         ship_mass: ship.mass,

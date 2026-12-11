@@ -4,11 +4,15 @@
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
 
 use principia_core::PcShipState;
 use principia_data::i18n::available_languages;
 use principia_data::save::{read_state, SaveState};
 use principia_data::{save, I18n, Scenario, Settings};
+use principia_render::{BodyInstance, BodyKind, Marker, OrbitCamera, Renderer, Ring, Scene};
+use principia_sim::flight::{Plan, PlanNode};
 use principia_sim::Simulation;
 use principia_ui::{Command, ScenarioInfo, Screen, UiModel, WorldInfo};
 use winit::application::ApplicationHandler;
@@ -19,6 +23,7 @@ use winit::window::WindowId;
 
 use glow::HasContext;
 
+use crate::game::GameState;
 use crate::gl_setup::GlWindow;
 
 const DEFAULT_SCENARIO: &str = "config/v2/scenario.json";
@@ -30,6 +35,9 @@ pub struct Args {
     pub frames: u32,
     pub screen: Option<String>,
     pub language: Option<String>,
+    pub demo_node: bool,
+    pub frame: Option<String>,
+    pub demo_warp: bool,
 }
 
 impl Default for Args {
@@ -41,6 +49,9 @@ impl Default for Args {
             frames: 3,
             screen: None,
             language: None,
+            demo_node: false,
+            frame: None,
+            demo_warp: false,
         }
     }
 }
@@ -75,6 +86,9 @@ pub fn parse_args() -> Result<Option<Args>, Box<dyn Error>> {
             }
             "--screen" => args.screen = Some(it.next().ok_or("--screen needs a value")?),
             "--language" => args.language = Some(it.next().ok_or("--language needs a value")?),
+            "--demo-node" => args.demo_node = true,
+            "--frame" => args.frame = Some(it.next().ok_or("--frame needs a value")?),
+            "--demo-warp" => args.demo_warp = true,
             "--frames" => {
                 args.frames = it
                     .next()
@@ -129,6 +143,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut app = App::new(&data_root, &args)?;
     app.apply_screen(args.screen.as_deref());
     app.apply_language(args.language.as_deref());
+    app.apply_demo_node(args.demo_node);
+    app.apply_frame(args.frame.as_deref());
+    app.apply_demo_warp(args.demo_warp);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -146,6 +163,11 @@ pub struct App {
     i18n: I18n,
     model: UiModel,
     simulation: Option<Simulation>,
+    game: Option<GameState>,
+    last_frame: Instant,
+    mouse_down: bool,
+    last_cursor: Option<(f64, f64)>,
+    renderer: Option<Renderer>,
     gl: Option<GlWindow>,
     egui_ctx: egui::Context,
     screenshot: Option<PathBuf>,
@@ -198,6 +220,11 @@ impl App {
             i18n,
             model,
             simulation: None,
+            game: None,
+            last_frame: Instant::now(),
+            mouse_down: false,
+            last_cursor: None,
+            renderer: None,
             gl: None,
             egui_ctx,
             screenshot: args.screenshot.clone(),
@@ -238,6 +265,51 @@ impl App {
         self.reload_i18n(language);
     }
 
+    fn apply_demo_warp(&mut self, enabled: bool) {
+        if !enabled {
+            return;
+        }
+        if let Some(game) = self.game.as_mut() {
+            game.handle_command(&Command::WarpToNext);
+            for _ in 0..20_000 {
+                game.advance(0.1);
+                if game.flight.plan.nodes.iter().any(|n| n.executed) {
+                    break;
+                }
+            }
+            game.flight.paused = true;
+            game.flight.warp_target = None;
+            game.request_prediction();
+            game.update_hud(&mut self.model);
+        }
+    }
+
+    fn apply_frame(&mut self, frame: Option<&str>) {
+        let Some(frame) = frame else { return };
+        if let Some(game) = self.game.as_mut() {
+            game.frame = frame.to_string();
+            game.update_hud(&mut self.model);
+        }
+    }
+
+    fn apply_demo_node(&mut self, demo: bool) {
+        if !demo {
+            return;
+        }
+        if let Some(game) = self.game.as_mut() {
+            let t = game.sim.time() + 1800.0;
+            let central = game.sim.central_body();
+            let idx = game
+                .flight
+                .plan
+                .insert(PlanNode::new(t, [100.0, 0.0, 0.0]).with_center(central));
+            game.flight.plan.selected = Some(idx);
+            game.flight.paused = true;
+            game.request_prediction();
+            game.update_hud(&mut self.model);
+        }
+    }
+
     fn reload_i18n(&mut self, language: &str) {
         let lang_dir = self.data_root.join("lang");
         match I18n::load(&lang_dir, language) {
@@ -256,7 +328,8 @@ impl App {
             bodies: sim.body_count() as usize,
             ship_body: sim.ship_body(),
         };
-        self.simulation = Some(sim);
+        self.game = Some(GameState::new(sim, Plan::new()));
+        self.simulation = None;
         self.model.set_in_game(info);
         self.model.clear_status();
         Ok(())
@@ -274,7 +347,10 @@ impl App {
             bodies: sim.body_count() as usize,
             ship_body: sim.ship_body(),
         };
-        self.simulation = Some(sim);
+        let mut game = GameState::new(sim, Plan::new());
+        game.restore_plan(&state);
+        self.game = Some(game);
+        self.simulation = None;
         self.model.set_in_game(info);
         self.model.clear_status();
         Ok(())
@@ -285,15 +361,33 @@ impl App {
         self.model.go_back(&self.settings);
         if was_in_game {
             self.simulation = None;
+            self.game = None;
         }
         let language = self.settings.language.clone();
         self.reload_i18n(&language);
     }
 
     fn handle_command(&mut self, event_loop: &ActiveEventLoop, cmd: Command) {
+        if self.model.screen == Screen::InGame {
+            if matches!(cmd, Command::BackToTitle | Command::Back) {
+                self.handle_back();
+                return;
+            }
+            let handled = if let Some(game) = self.game.as_mut() {
+                game.handle_command(&cmd)
+            } else {
+                false
+            };
+            if handled {
+                if let Some(game) = &self.game {
+                    game.update_hud(&mut self.model);
+                }
+                return;
+            }
+        }
         match cmd {
             Command::Quit => event_loop.exit(),
-            Command::Back => self.handle_back(),
+            Command::Back | Command::BackToTitle => self.handle_back(),
             Command::StartNewWorld => {
                 if let Err(e) = self.load_new_simulation() {
                     self.model
@@ -341,10 +435,34 @@ impl App {
                     Err(e) => self.model.set_status("m3_error", e.to_string()),
                 }
             }
+            /* In-game commands are handled above; ignore them outside a game. */
+            Command::WarpUp
+            | Command::WarpDown
+            | Command::TogglePause
+            | Command::AddNode
+            | Command::RemoveNode(_)
+            | Command::SelectNode(_)
+            | Command::SetNodeDv { .. }
+            | Command::SetNodeTime { .. }
+            | Command::WarpToNext
+            | Command::SetFrame(_)
+            | Command::SetThrottle(_)
+            | Command::ToggleRcs
+            | Command::ToggleTrackShip => {}
         }
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        let real_dt = now.duration_since(self.last_frame).as_secs_f64();
+        self.last_frame = now;
+        if self.model.screen == Screen::InGame {
+            if let Some(game) = self.game.as_mut() {
+                game.advance(real_dt);
+                game.poll_prediction();
+                game.update_hud(&mut self.model);
+            }
+        }
         let Some(gl) = self.gl.as_mut() else {
             return;
         };
@@ -370,6 +488,16 @@ impl App {
             gl.gl.clear_color(0.04, 0.05, 0.07, 1.0);
             gl.gl.clear(glow::COLOR_BUFFER_BIT);
         }
+        if self.model.screen == Screen::InGame {
+            if let Some(renderer) = self.renderer.as_mut() {
+                if let Some(game) = &self.game {
+                    if let Some(scene) = scene_for_game(game, size.width, size.height) {
+                        renderer.resize(size.width, size.height);
+                        renderer.draw(&scene);
+                    }
+                }
+            }
+        }
         gl.painter.paint_and_update_textures(
             [size.width, size.height],
             ppp,
@@ -378,9 +506,15 @@ impl App {
         );
 
         self.frames = self.frames.saturating_add(1);
+        let waiting_for_prediction = self.model.screen == Screen::InGame
+            && self
+                .game
+                .as_ref()
+                .map(|g| g.prediction.is_none())
+                .unwrap_or(false);
         if let (Some(path), true) = (
             self.screenshot.clone(),
-            self.frames >= self.screenshot_frames,
+            self.frames >= self.screenshot_frames && !waiting_for_prediction,
         ) {
             let rgba = gl.capture_rgba(size.width, size.height);
             match write_png(&path, size.width, size.height, &rgba) {
@@ -495,7 +629,16 @@ impl ApplicationHandler for App {
         }
         match GlWindow::create(event_loop, &self.settings, self.egui_ctx.clone()) {
             Ok(gl) => {
+                let renderer = match Renderer::new(Arc::clone(&gl.gl)) {
+                    Ok(r) => Some(r),
+                    Err(e) => {
+                        self.model.set_status("m3_error", format!("renderer: {e}"));
+                        eprintln!("renderer init failed: {e}");
+                        None
+                    }
+                };
                 self.model.refresh_worlds();
+                self.renderer = renderer;
                 self.gl = Some(gl);
                 if let Some(gl) = &self.gl {
                     gl.window.request_redraw();
@@ -525,6 +668,24 @@ impl ApplicationHandler for App {
                     self.handle_back();
                     return;
                 }
+                if self.model.screen == Screen::InGame {
+                    let cmd = match &key.logical_key {
+                        Key::Named(NamedKey::Space) => Some(Command::TogglePause),
+                        Key::Character(s) if s == "." || s == ">" => Some(Command::WarpUp),
+                        Key::Character(s) if s == "," || s == "<" => Some(Command::WarpDown),
+                        Key::Character(s) if s.eq_ignore_ascii_case("n") => Some(Command::AddNode),
+                        Key::Named(NamedKey::Delete) => self
+                            .game
+                            .as_ref()
+                            .and_then(|g| g.flight.plan.selected)
+                            .map(Command::RemoveNode),
+                        _ => None,
+                    };
+                    if let Some(cmd) = cmd {
+                        self.handle_command(event_loop, cmd);
+                        return;
+                    }
+                }
             }
         }
         if let WindowEvent::Resized(size) = &event {
@@ -539,8 +700,47 @@ impl ApplicationHandler for App {
                 gl.window.request_redraw();
             }
         }
+        match &event {
+            WindowEvent::MouseInput {
+                state,
+                button: winit::event::MouseButton::Left,
+                ..
+            } => {
+                self.mouse_down = *state == ElementState::Pressed;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if self.mouse_down && self.model.screen == Screen::InGame {
+                    if let Some(game) = self.game.as_mut() {
+                        if let Some((lx, ly)) = self.last_cursor {
+                            let dx = position.x - lx;
+                            let dy = position.y - ly;
+                            game.camera.yaw -= dx * 0.008;
+                            game.camera.pitch = (game.camera.pitch + dy * 0.008).clamp(-1.5, 1.5);
+                        }
+                    }
+                }
+                self.last_cursor = Some((position.x, position.y));
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.model.screen == Screen::InGame => {
+                if let Some(game) = self.game.as_mut() {
+                    let dy = match delta {
+                        winit::event::MouseScrollDelta::LineDelta(_, y) => *y,
+                        winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.1,
+                    };
+                    let factor = (-dy as f64 * 0.15).exp();
+                    game.camera.dist = (game.camera.dist * factor).clamp(1.0e4, 1.0e16);
+                }
+            }
+            _ => {}
+        }
         if matches!(event, WindowEvent::RedrawRequested) {
             self.redraw(event_loop);
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.destroy();
         }
     }
 
@@ -549,6 +749,115 @@ impl ApplicationHandler for App {
             gl.window.request_redraw();
         }
     }
+}
+
+fn scene_for_game(game: &GameState, width: u32, height: u32) -> Option<Scene> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let sim = &game.sim;
+    let st = sim.state();
+    let t = st.t;
+    let frame = principia_sim::frames::frame_transform(sim, &game.frame, t);
+    let tr = |p: [f64; 3]| frame.as_ref().map(|f| f.apply(p)).unwrap_or(p);
+    let point_tr = |p: [f64; 3], t: f64| {
+        if game.frame == "HCI" {
+            p
+        } else {
+            principia_sim::frames::transform(sim, &game.frame, p, t)
+        }
+    };
+    let mut bodies = Vec::new();
+    let mut sun: [f64; 3] = [0.0; 3];
+    for (i, b) in sim.bodies().iter().enumerate() {
+        let (p, _) = match sim.body_state(i as i32, t) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        let p = tr(p);
+        if b.name == "Sun" || i == 0 {
+            sun = p;
+        }
+        let kind = if b.star {
+            BodyKind::Star
+        } else {
+            BodyKind::Planet
+        };
+        let mut body = BodyInstance::new(p, b.radius, color4(b.color), kind);
+        if b.atmosphere_density > 0.0 {
+            body = body.with_atmosphere(b.radius + (b.atmosphere_scale_h * 2.0).max(1000.0));
+        }
+        if b.name == "Saturn" {
+            body = body.with_ring(Ring::saturn(b.radius, b.pole));
+        }
+        bodies.push(body);
+    }
+    let target = if game.camera.track_ship {
+        tr(st.pos)
+    } else {
+        let central = sim.central_body();
+        if central >= 0 {
+            sim.body_state(central, t)
+                .map(|(p, _)| tr(p))
+                .unwrap_or(tr(st.pos))
+        } else {
+            tr(st.pos)
+        }
+    };
+    let orbit = OrbitCamera {
+        target,
+        distance: game.camera.dist.max(1.0),
+        yaw: game.camera.yaw,
+        pitch: game.camera.pitch,
+        up_hint: [0.0, 0.0, 1.0],
+    };
+    let camera = orbit.to_camera(
+        45.0_f64.to_radians(),
+        width as f64 / height as f64,
+        1.0e-3,
+        1.0e17,
+        true,
+    );
+    let mut scene = Scene::new(camera);
+    scene.bodies = bodies;
+    let ship = sim.ship_visual();
+    scene.ship = Some(BodyInstance::new(
+        tr(st.pos),
+        ship.radius,
+        color4(ship.color),
+        BodyKind::Ship,
+    ));
+    scene.history = game.history.iter().map(|s| point_tr(s.pos, s.t)).collect();
+    if let Some(pred) = &game.prediction {
+        scene.prediction = pred.coast.iter().map(|p| point_tr(p.pos, p.t)).collect();
+        scene.plan_prediction = pred.plan.iter().map(|p| point_tr(p.pos, p.t)).collect();
+        for m in &pred.markers {
+            scene.markers.push(Marker::new(
+                point_tr(m.pos, m.t),
+                [0.3, 0.85, 1.0, 1.0],
+                7.0,
+            ));
+        }
+        if let Some(hit) = pred.coast_impact.or(pred.plan_impact) {
+            scene.markers.push(Marker::new(
+                point_tr(hit.pos, hit.t),
+                [1.0, 0.2, 0.2, 1.0],
+                9.0,
+            ));
+        }
+    }
+    let light = [sun[0] - target[0], sun[1] - target[1], sun[2] - target[2]];
+    scene.light_dir = light;
+    Some(scene)
+}
+
+fn color4(c: [f64; 3]) -> [f32; 4] {
+    [
+        c[0].clamp(0.0, 1.0) as f32,
+        c[1].clamp(0.0, 1.0) as f32,
+        c[2].clamp(0.0, 1.0) as f32,
+        1.0,
+    ]
 }
 
 #[cfg(test)]

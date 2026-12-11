@@ -6,3 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "glow-based GL 3.3 renderer: spheres, trails, atmosphere, screenshots (M4)."
+
+[dependencies]
+glow = "0.16"

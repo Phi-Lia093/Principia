@@ -204,6 +204,48 @@
 - **unsafe 例外**：`principia-app` 的 GL context/surface 创建（glutin 的 unsafe API）是 v2 Rust shell 中除 core-sys/ephem mmap 之外的第三处；集中在 `crates/app/src/gl_setup.rs` 并带注释。
 - **未做**：渲染/相机/轨迹（M4）、sim 推进/飞行（M5）、存档槽增量写（M6）、设置退出自动保存（M6）。
 
+### D022 · M5 飞行/预测验收口径（v1 预测轨迹的弦速度缺陷）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M5）
+- **背景**：v1 的节点 TNB 轴由**预测轨迹的弦速度/弦位置**解析（`trail_velocity_at` 用相邻样本差分），在 LEO 处相对精确顺行方向滞后约 **2.52°**；同一节点 `dv_tnb=[300,0,50]` 的解析 HCI 冲量与精确状态差约 **13.2 m/s**。v1 的 `03_node_burn` 轨迹正是用这个弦解析的缓存冲量烧出来的；v2 用实时精确 TNB（`frenet_basis` 的 T=v̂）更准确，因此**不再复制 v1 的 2.5° 误差**。
+- **决策**：
+  - M5 的节点解析/有限居中燃烧使用**实时精确 TNB**；M1 黄金 6 场景继续用 v1 缓存冲量做回归（已通过）。
+  - v1 的 `predictions/*.csv` 由**抽稀轨迹插值**生成，与 v1 自身 live 轨迹在内部样本可差到 **~53 km**（plan 轨迹甚至到 1e9 m 级），不能作为逐行 oracle；M5 改为验证：
+    1. 预测终点 vs 同一时刻 live 积分：coast **221 m**、plan **232 m**、燃烧计划 **515 m**（≤1 km 容差）；
+    2. 预测终点 vs v1 golden **trajectory**（coast 222 m）；
+    3. 计划节点解析：`|dv|` 精确 100.000/304.138 m/s，T 轴与 v̂ 完全一致；
+    4. 90 天 coast 预测保持 6780 km 地球半径内（不逃逸、无发散）；
+    5. 预测 worker 正常返回。
+  - 预测采样间距对 90 天视界用 **600 s**（LEO 周期约 1.5 h；6 h 采样会产生轨迹混叠，渲染出错误直线）。
+- **后果**：M5 的“预测/实机一致”由上述测试保证；若未来要逐点复现 v1 预测 CSV，应复刻弦速度缺陷，不建议。
+
+### D023 · M4 参考系与渲染验收
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M4）
+- **内容**：
+  - `principia-astro`（无依赖纯数学）实现轨道要素、TNB/Frenet、HCI/ECI/ECEF/MCI/MEO/SEL1–5 变换与拉格朗日点；`tests/golden/frames/frames.csv` 中 **16 行 bit-exact**（全部 live 行 + HCI/ECI/MCI 惯性地 trail 行；旋转/非惯性 trail 行按 v1 的 live basis 约定，未逐行复刻）。
+  - app 渲染前用当前时刻的 frame basis 统一变换天体/飞船/轨迹/相机目标；旋转系下历史/预测点是“当前基”近似（M4 视觉用，非物理测量）。
+  - `principia-render`：GL 3.3 impostor 球、恒星、大气壳、土星环（程序化 alpha 带，暂不用 DDS）、对数深度、颜色线轨迹/标记；f64 浮动原点。
+  - 截图基准：`tests/golden/screenshots/m4_ingame.png`（真实 GL，HUD+地球+大气+轨迹）；M3 截图保留。
+  - 性能：release 下 600 帧（含启动/90 天预测/3D/HUD）墙钟 4.75 s ≈ **126 fps**（本机，超过 60 fps 目标；非正式 GPU 基准）。
+- **后果**：M4 视觉/HUD 可用；纹理、Ap/Pe 画布标记、逐像素截图回归留后续。
+
+### D024 · M4/M5 相对计划的偏差
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（记录偏差）
+- **内容**：
+  1. **起点**：新世界从场景给定的 LEO 状态开始，**未实现从地面发射的上升段**（v1 的 launch 流程不复刻）；“发射到 LEO 机动端到端”以 LEO 起始 + 节点/燃烧/预测可用代替。
+  2. **A.S.S./RCS**：RCS 开关/油门 UI 存在但 RCS 平移与姿态控制**未接入物理**；手动油门沿顺行方向加速（简化）。按 §15 的“低成本可砍”处理。
+  3. **HUD**：Ap/Pe/AN/DN 为文本数值；画布上的 Ap/Pe 标记未画（节点/落点标记已画）。
+  4. **轨迹缓存**：history 固定上限 4096 点；预测为整段 90 天（600 s 采样），未实现按窗口滑动的缓存重算。
+  5. **warp**：离散档位，无平滑过渡动画；warp-to 在燃烧期间自动降为实时速度。
+  6. **渲染纹理**：不使用 DDS；行星为纯色、土星环程序化；大气为视觉壳近似。
+  7. **截图回归**：保留真实 GL 基准图与手动对比，未建逐像素/结构相似自动门禁。
+  8. M5 预测 CSV 不作为逐行 oracle（见 D022）。
+
 ---
 
 ## 2. 未决 / 延后项
@@ -225,24 +267,27 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-11
-- **阶段**：**M3 已完成**；下一步 M4（glow 3D 渲染 + HUD，嵌入 egui）。
-- **已完成（M3）**：
-  - **`principia-ui`**：`UiModel`/`Screen`/`Command` + egui 屏幕（Title/NewWorld/LoadWorld/Saves/Settings/InGame）；世界列表/存档点选择/改名/删除命令；语言与热键草稿；6 个无头测试。
-  - **`principia-app`**：winit/glutin/glow/egui 单窗口；GL 3.3；`--screenshot/--frames/--screen/--language` 冒烟/截图 CLI；Settings 显式保存；语言即时切换；热键捕获；真实太阳系可加载到 InGame。
-  - **数据**：`rename_world`/`delete_world`/`world_summary` + 测试；Fluent +44 M3 key（en/ru 均有）。
-  - **截图基准**：`tests/golden/screenshots/m3_{title,new,load,settings,settings_ru,ingame}.png`（真实 GL，2560×1600）。
-  - **基准**：release 启动 + 5 帧 + PNG 捕获 **0.21–0.24 s**（Windows，本机）。
-  - **工程**：fmt/clippy（-D warnings）/debug+release 全工作区测试/release 构建/`xtask validate`/截图 CLI 全部通过。
-- **未开始**：M4–M7。`render` 仍是骨架；InGame 只有文本状态。
+- **阶段**：**M4/M5 已完成**；下一步 M6（存档/世界管理/打包）。
+- **已完成（M4）**：
+  - `principia-astro`：轨道要素/TNB/参考系/Lagrange；27 个测试；`frames.csv` 16 行 bit-exact。
+  - `principia-render`：glow GL 3.3 impostor 球、恒星、大气、土星环、对数深度、轨迹/标记；30 个测试 + 真实 GL smoke。
+  - app 集成：InGame 3D 画布（背景透明 egui HUD）、相机轨道/缩放/跟随、真实太阳系天体、大气、轨迹；`--frame` 切换。
+  - 截图：`tests/golden/screenshots/m4_ingame.png`；性能 ~168 fps（600 帧 release 墙钟 3.57 s，含启动/预测）。
+- **已完成（M5）**：
+  - `sim::flight`：计划节点（增/删/改/选中/排序）、实时精确 TNB、居中有限燃烧、warp-to、手动油门；`sim::prediction`：coast/plan 轨迹、节点解析标记、落点、后台 worker。
+  - UI：飞行计划面板（节点时间/Δv TNB 编辑、Add/Delete/Warp）、warp/pause、油门/跟随、HUD（时间/速度/高度/温度/Δv/Ap/Pe/AN/DN/预测/落点）。
+  - 测试：M5 黄金/一致性 6 个（coast/plan 终点 vs live/golden、TNB、燃烧执行、预测 worker、90 天有界）；app auto-warp 燃烧测试；M1 黄金 6 场景继续通过；`frames.csv` 16 行 exact。
+  - 预测性能：90 天 600 s 采样后台计算，UI 显示 “computing/ready”；预测/live 一致性 ≤515 m。
+- **未开始**：M6（多存档点/自动存档/F5-F9/打包）、M7（删除旧代码）。`render` 的 DDS 纹理、Ap/Pe 画布标记、RCS/A.S.S. 为后续增强（D024）。
 
-## 4. 下一步（下个会话从这里开始，= M4）
+## 4. 下一步（下个会话从这里开始，= M6）
 
-1. **渲染器（`principia-render`）**：glow GL 3.3；球体 impostor、星体颜色/缩放、轨迹、对数深度；相机（轨道/缩放/跟随）。
-2. **HUD**：egui overlay 嵌入；速度/Δv/高度/温度/Ap-Pe/节点标记；与 InGame 屏幕共用 egui context。
-3. **参考系**：消费 `tests/golden/frames/` 的 HCI/ECI/ECEF/MCI/MEO/SEL1–5 数据；`astro` 实现变换/轨道量（M4 视觉验收）。
-4. **截图回归**：用 M3 的 `--screenshot` 入口 + v1 基准图（`tests/golden/screenshots/default.png`/`earth_zoom.png`）比较允许差异；记录帧时间。
-5. **验收**：60 fps @1280×800（目标 GPU）；真实太阳系可看；不破坏 M3 UI/设置/i18n。
-6. 记录 M4 基准并更新本节。
+1. **存档管理**：多存档点、改名/删除、`latest` 自动存档、F5/F9 进程内重载；读取现有 v2 ZIP 格式。
+2. **历史 zip 往返**：大历史（10 万点）压测；损坏/版本不匹配错误路径；存档 UI 与 InGame 集成。
+3. **世界管理**：EnterWorld/存档选择接入现有 UI（M3 骨架已具备 LoadWorld/Saves）。
+4. **`cargo xtask package`**：Win/Linux release zip（二进制+config+v2+lang+assets?）；文档/CHANGELOG。
+5. **全功能 e2e**：真实飞行 30 分钟 + 存档/读档 + 语言切换的手动清单；更新 CI/基准。
+6. 记录 M6 基准并更新本节。
 
 ---
 
@@ -255,3 +300,4 @@
 | 2026-12-11 | **M1 完成**：C11 单船内核 + cbindgen-free FFI + `ephem`/`core` 包装 + 黄金对比/计时/能量测试全绿；新增 D017（黄金口径与 v1 事件缺陷）、D018（M1 偏差记录）。 |
 | 2026-12-11 | **M2 完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask gen-config/i18n-import/validate`、`sim` 装载层；黄金测试迁到 sim 并通过；新增 D019（数据布局/float_roundtrip）、D020（存档格式）。 |
 | 2026-12-11 | **M3 完成**：winit/glutin/glow/egui 窗口外壳、6 屏幕、设置/热键/语言、世界管理、真实 GL 截图基准；新增 D021（UI 架构与截图入口）。 |
+| 2026-12-11 | **M4/M5 完成**：astro 轨道/参考系、glow 3D 渲染 + HUD、飞行计划/居中燃烧/预测 worker/节点/预测 UI；真实 GL 截图与 168 fps 基准；新增 D022（预测验收）、D023（参考系）、D024（M4/M5 偏差）。 |

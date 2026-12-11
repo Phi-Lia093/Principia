@@ -12,11 +12,13 @@
 #![deny(unsafe_code)]
 
 mod draw;
+mod hud;
 mod model;
 
 pub use draw::draw;
 pub use model::{
-    Command, RebindSlot, RebindTarget, ScenarioInfo, Screen, UiModel, WorldEntry, WorldInfo,
+    Command, GameHud, NodeView, RebindSlot, RebindTarget, ScenarioInfo, Screen, UiModel,
+    WorldEntry, WorldInfo,
 };
 
 /// Every UI string key used by this crate; checked by tests against en-US.ftl.
@@ -66,6 +68,48 @@ pub const UI_KEYS: &[&str] = &[
     "m3_double_click_hint",
     "m3_name",
     "m3_cancel",
+    "m4_plan",
+    "m4_nodes",
+    "m4_no_nodes",
+    "m4_add_node",
+    "m4_delete_node",
+    "m4_warp_to_node",
+    "m4_execute",
+    "m4_speed",
+    "m4_altitude",
+    "m4_skin_temp",
+    "m4_dv_used",
+    "m4_apoapsis",
+    "m4_periapsis",
+    "m4_an",
+    "m4_dn",
+    "m4_central",
+    "m4_prediction",
+    "m4_pred_ready",
+    "m4_pred_waiting",
+    "m4_pred_horizon",
+    "m4_impact",
+    "m4_frame",
+    "m4_warp",
+    "m4_paused",
+    "m4_warp_up",
+    "m4_warp_down",
+    "m4_pause",
+    "m4_resume",
+    "m4_throttle",
+    "m4_rcs",
+    "m4_burn_time",
+    "m4_dv_tnb",
+    "m4_t",
+    "m4_n",
+    "m4_b",
+    "m4_back_title",
+    "m4_dead",
+    "m4_engine",
+    "m4_seconds",
+    "m4_km",
+    "m4_mps",
+    "m4_follow",
 ];
 
 pub const CRATE: &str = "principia-ui";

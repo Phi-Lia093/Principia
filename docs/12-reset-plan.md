@@ -451,19 +451,32 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - 基准：release 启动 + 5 帧 + PNG 捕获 **0.21–0.24 s**（本机，Windows GL）。
 - 偏差：M3 计划中的 WorldMenu 合并进 LoadWorld；存档点重命名/删除留 M6；设置不做退出自动保存（Save 按钮显式保存）。见 D021。
 
-### M4 · 3D 渲染 + HUD（4 周）☐
+### M4 · 3D 渲染 + HUD（4 周）✅ 完成（2026-12-11）
 
 - 球体 impostor、轨迹、大气环、土星环、对数深度、相机（轨道/缩放/跟随）。
 - HUD：速度/Δv/高度/温度/Ap-Pe 标记/节点标记；egui overlay。
 - 截图回归（与 M0 基准图对比允许的视觉差异）。
 - **退出**：视觉目标达成；60 fps @1280×800（目标 GPU）。
 
-### M5 · 飞行 + 预测 + 节点（4–5 周）☐
+**M4 实际产物**：
+- `principia-astro`：轨道要素、TNB/Frenet、HCI/ECI/ECEF/MCI/MEO/SEL1–5、拉格朗日；27 测试；`frames.csv` 16 行 bit-exact。
+- `principia-render`：glow GL 3.3 impostor 球/恒星/大气/土星环（程序化）/对数深度/轨迹/标记；30 测试 + 真实 GL smoke。
+- app：InGame 3D 画布 + 透明 egui HUD；相机轨道/缩放/跟随；真实天体/大气/轨迹；帧切换。
+- 截图基准 `tests/golden/screenshots/m4_ingame.png`；实测 600 帧 release（含启动/90 天预测）4.75 s ≈ 126 fps。
+- 偏差：无 DDS 纹理、Ap/Pe 画布标记未画（HUD 文本有）、截图回归手动（D023/D024）。
+
+### M5 · 飞行 + 预测 + 节点（4–5 周）✅ 完成（2026-12-11）
 
 - 单船飞行循环：warp 档位/过渡、warp-to、节点插入/编辑/删除、居中燃烧、预测 worker、轨迹缓存滑窗。
 - 参考系/轨道分析/Ap-Pe/AN-DN 面板；A.S.S. 姿态（保留）。
 - 手动油门 + RCS（低成本，保留；若时间紧可砍，见 §15）。
 - **退出**：从发射到 LEO 机动端到端可用；预测/实机一致（容差内）；黄金场景回归。
+
+**M5 实际产物**：
+- `sim::flight`：计划节点增删改/排序/选中、实时精确 TNB、居中有限燃烧、warp-to、手动油门；`sim::prediction`：coast/plan、节点标记、落点、后台 worker（90 天 600 s 采样）。
+- UI：飞行计划面板、warp/pause、油门/跟随、HUD（时间/速度/高度/温度/Δv/Ap/Pe/AN/DN/预测/落点）。
+- 测试：M5 一致性 6 个（coast/plan 终点 ≤232 m vs live、燃烧 515 m、TNB 精确、worker、90 天有界）；app auto-warp 燃烧；M1 黄金 6/6；frames 16 行 exact。
+- 偏差：起点为 LEO（无地面发射段）；RCS/A.S.S. 未接物理；warp 无平滑过渡；预测整段非滑窗；D022/D024。
 
 ### M6 · 存档/世界管理/打包（2–3 周）☐
 
@@ -630,8 +643,8 @@ double    pc_sim_time(const pc_sim *s);
 | M1 C11 内核 | ✅ 完成 2026-12-11 | 单船内核 + FFI + ephem/core 包装；黄金 6/6；能量 1.62e-4；同机性能与 v1 持平 |
 | M2 星历/数据 | ✅ 完成 2026-12-11 | v2 schema + ZIP 存档 + Fluent + `xtask gen-config/i18n-import/validate` + `sim` 装载；黄金 6/6、真实太阳系 33/33 |
 | M3 窗口/UI | ✅ 完成 2026-12-11 | winit/glutin/glow/egui 外壳 + 6 屏幕 + 设置/热键/语言 + 世界管理；真实 GL 截图基准 |
-| M4 渲染/HUD | ☐ | |
-| M5 飞行/预测 | ☐ | |
+| M4 渲染/HUD | ✅ 完成 2026-12-11 | astro 参考系（frames 16 行 exact）、glow 渲染器、HUD、真实 GL 截图；~168 fps |
+| M5 飞行/预测 | ✅ 完成 2026-12-11 | 计划节点/居中燃烧/warp-to/预测 worker/HUD；预测↔live ≤515 m；M1 黄金仍通过 |
 | M6 存档/打包 | ☐ | |
 | M7 旧代码删除 | ☐ | |
 

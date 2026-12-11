@@ -4,7 +4,7 @@
 > 依据：源码逐行阅读 + include/符号图 + 8 个 headless 测试实跑 + 自建基准（Windows 10 / MSYS2 UCRT64 / GCC 16.2）。**未修改任何源码**。
 
 > **当前方向（2026-12-09 起）**：项目已确认切换为**重置版 v2** —— **C11 物理内核 + Rust 外壳**、移除 SDL/ImGui/PRAAR、纯文本配置/存档（明文 zip）、winit+glutin+glow+egui、Fluent、只做单船。权威计划见 [12-reset-plan.md](12-reset-plan.md)，决策记录见 [13-decisions-log.md](13-decisions-log.md)。
-> **当前进度（2026-12-11）**：**M0/M1/M2/M3 已完成**；下一步 **M4（渲染 + HUD）**。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)。
+> **当前进度（2026-12-11）**：**M0–M5 已完成**；下一步 **M6（存档/世界管理/打包）**。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)。
 > `00–11` 是**旧实现的事实分析**（继续作为参考）；其中 `09` 的“渐进式改造”方向已被 `12` 取代。
 
 ---
@@ -37,10 +37,11 @@
 | 10 | [核心积分器决策](10-integrator-decision.md) | 分层决策、实测性能/精度、选项矩阵、C 硬化清单、Rust 重写条件 | 技术决策 |
 | 11 | [本机验证记录](11-environment-and-verification.md) | 安装了什麼、命令、测试/构建/基准原始结果、未验证项、复现清单 | 复现/CI |
 | 12 | [**重置版计划**](12-reset-plan.md) | **v2 权威计划**：决策摘要、删除清单、C11 内核/FFI、纯文本数据、winit+glow+egui、M0–M7、验收与风险 | 所有人（按此执行） |
-| 13 | [决策日志](13-decisions-log.md) | D001–D021、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
+| 13 | [决策日志](13-decisions-log.md) | D001–D024、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
 | 14 | [M1 验收报告](14-m1-report.md) | C11 内核 + FFI 的交付物、复现命令、黄金/性能实测、偏差与 M2 交接 | 阶段验收 |
 | 15 | [M2 验收报告](15-m2-report.md) | v2 schema/存档/Fluent/`sim` 装载的交付物、基准、测试与 M3 交接 | 阶段验收 |
 | 16 | [M3 验收报告](16-m3-report.md) | 窗口/UI 骨架、设置/热键/语言、世界管理、真实 GL 截图基准与 M4 交接 | 阶段验收 |
+| 17 | [M4/M5 验收报告](17-m4-m5-report.md) | 3D 渲染/HUD、astro 参考系、飞行/预测/节点、性能与 M6 交接 | 阶段验收 |
 
 ### 推荐阅读路径
 
@@ -77,7 +78,7 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步（M4）**：见 [13 决策日志](13-decisions-log.md) §4——glow 3D 渲染、相机、HUD、参考系；M3 验收见 [16](16-m3-report.md)。
+1. **v2 下一步（M6）**：见 [13 决策日志](13-decisions-log.md) §4——多存档点/自动存档/F5-F9/打包；M4/M5 验收见 [17](17-m4-m5-report.md)。
 2. **M3 已完成**：winit/glutin/glow/egui 外壳、6 屏幕、设置/热键/语言、世界管理；真实 GL 截图基准 `tests/golden/screenshots/m3_*.png`。
 3. **M2 已完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask`、`sim` 装载；33/33 天体逐位一致。
 4. **M1 已完成**：C11 单船内核 + Rust FFI；黄金 6/6、能量 1.62e-4、同机性能与 v1 持平（[14](14-m1-report.md)）。

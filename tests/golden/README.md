@@ -33,6 +33,8 @@ predictions/prediction.json    resolved impulse, burn time, impact markers
 screenshots/default.png        v1 GL 3.3 frame (default view)
 screenshots/earth_zoom.png     v1 GL 3.3 frame (Earth zoom)
 screenshots/m3_*.png           v2 M3 UI baseline (see below)
+screenshots/m4_ingame.png      v2 M4/M5 in-game baseline (3D + HUD + plan node, ECI)
+screenshots/m5_burn.png        v2 M5 post-burn state (dv_used=100, raised orbit)
 ```
 
 ### v2 M3 UI baseline (2026-12-11)

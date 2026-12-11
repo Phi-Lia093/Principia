@@ -38,6 +38,90 @@ pub enum Command {
     RenameWorld { path: PathBuf, name: String },
     SetLanguage(String),
     SaveSettings(Settings),
+    /* M4/M5 in-game */
+    WarpUp,
+    WarpDown,
+    TogglePause,
+    AddNode,
+    RemoveNode(usize),
+    SelectNode(usize),
+    SetNodeDv { index: usize, dv_tnb: [f64; 3] },
+    SetNodeTime { index: usize, burn_time: f64 },
+    WarpToNext,
+    SetFrame(String),
+    SetThrottle(f64),
+    ToggleRcs,
+    ToggleTrackShip,
+    BackToTitle,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct NodeView {
+    pub burn_time: f64,
+    pub dv_tnb: [f64; 3],
+    pub executed: bool,
+    pub resolved_dv: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct GameHud {
+    pub time: f64,
+    pub warp_rate: f64,
+    pub paused: bool,
+    pub speed: f64,
+    pub altitude: f64,
+    pub skin_temp: f64,
+    pub dv_used: f64,
+    pub central_name: String,
+    pub ap_radius: f64,
+    pub pe_radius: f64,
+    pub an_deg: f64,
+    pub dn_deg: f64,
+    pub nodes: Vec<NodeView>,
+    pub selected: Option<usize>,
+    pub frame: String,
+    pub frames: Vec<String>,
+    pub prediction_ready: bool,
+    pub prediction_horizon: f64,
+    pub impact: Option<String>,
+    pub dead: bool,
+    pub throttle: f64,
+    pub engine_accel: f64,
+    pub rcs: bool,
+    pub track_ship: bool,
+    pub status: String,
+}
+
+impl Default for GameHud {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            warp_rate: 0.0,
+            paused: true,
+            speed: 0.0,
+            altitude: 0.0,
+            skin_temp: 293.15,
+            dv_used: 0.0,
+            central_name: String::new(),
+            ap_radius: 0.0,
+            pe_radius: 0.0,
+            an_deg: 0.0,
+            dn_deg: 0.0,
+            nodes: Vec::new(),
+            selected: None,
+            frame: "HCI".to_string(),
+            frames: Vec::new(),
+            prediction_ready: false,
+            prediction_horizon: 0.0,
+            impact: None,
+            dead: false,
+            throttle: 0.0,
+            engine_accel: 0.0,
+            rcs: false,
+            track_ship: false,
+            status: String::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -81,6 +165,7 @@ pub struct UiModel {
     pub rename_draft: String,
     pub status: Option<StatusMessage>,
     pub world_info: Option<WorldInfo>,
+    pub game: GameHud,
     saves_dir: PathBuf,
 }
 
@@ -99,6 +184,7 @@ impl UiModel {
             rename_draft,
             status: None,
             world_info: None,
+            game: GameHud::default(),
             saves_dir,
         }
     }
@@ -278,6 +364,7 @@ impl UiModel {
 
     pub fn set_in_game(&mut self, info: WorldInfo) {
         self.world_info = Some(info);
+        self.game = GameHud::default();
         self.screen = Screen::InGame;
     }
 

@@ -11,6 +11,7 @@ description = "Simulation orchestration: single ship, prediction worker, plans/b
 principia-data = { path = "../data" }
 principia-core = { path = "../core" }
 principia-ephem = { path = "../ephem" }
+principia-astro = { path = "../astro" }
 thiserror = "2"
 
 [dev-dependencies]

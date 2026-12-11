@@ -12,6 +12,7 @@ principia-core = { path = "../core" }
 principia-data = { path = "../data" }
 principia-sim = { path = "../sim" }
 principia-ui = { path = "../ui" }
+principia-render = { path = "../render" }
 winit = "0.30"
 glutin = "0.32"
 glutin-winit = "0.5"
