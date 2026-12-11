@@ -108,3 +108,8 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 ---
 
 ## 8. 追加记录
+
+## 9. 后续插入（2026-12-11）
+
+- **M5.6 轨道/预测线平滑**（下一轮第一优先）：当前轨迹仍是 600 s 采样 + 原始折线；设计见 [docs/19](19-trail-smoothness.md)。已修复 frame 基底错配导致的跨屏长线（per-sample frame + 默认 ECI）。
+- **M5.5 游戏内 UI/HUD 与真 Principia 1:1**：本轮完成对照设计 [docs/18](18-ui-hud-principia-parity.md)；实现分 a–f 子阶段，优先于 M6。

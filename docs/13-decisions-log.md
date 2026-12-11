@@ -246,6 +246,34 @@
   7. **截图回归**：保留真实 GL 基准图与手动对比，未建逐像素/结构相似自动门禁。
   8. M5 预测 CSV 不作为逐行 oracle（见 D022）。
 
+### D025 · 游戏内 UI/HUD 的权威参考：真 Principia
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M5.5 设计依据）
+- **决定**：游戏内 HUD/UI（主界面/设置除外）以**真实 Principia KSP 模组**为唯一权威；旧游戏与真 Principia 冲突时以真 Principia 为准。KSP 专属外壳（Unity IMGUI、ScenarioModule、工具栏、navball 贴图、patched conics、日志/journal）不逐行照搬，必须抽象为 v2 等价物（见 docs/18 §4.7）。
+- **参考**：`https://github.com/mockingbirdnest/Principia`，本地 clone `D:\toolchains\Principia-reference` @ **`6fbcaa9`**；旧游戏 `D:\Principia` @ `legacy-final`。两份源码只读分析；逐控件笔记：`D:\toolchains\ui_real_notes.md`、`D:\toolchains\ui_old_notes.md`。
+- **范围**：MainWindow、FlightPlanner、BurnEditor、Current/Planned OrbitAnalyser、ReferenceFrameSelector、地图/HUD 轨迹与 markers、窗口框架/交互；KSP 主菜单/设置/安装对话框不在此列。
+- **后果**：v2 现有 6 个旧式面板/HUD 需要按 [docs/18](18-ui-hud-principia-parity.md) 重构为真 Principia 的 9 窗口体系（KSP 专属部分替换为等价物）。
+
+### D026 · 插入 M5.5（UI/HUD 1:1）与 M5.6（轨迹平滑）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳
+- **决定**：在 M5 与原 M6 之间插入两个里程碑：
+  - **M5.6 轨道/预测线平滑**：用户明确“下一轮再做”，作为下一轮第一优先；详见 [docs/19](19-trail-smoothness.md)。
+  - **M5.5 游戏内 UI/HUD 1:1**：本轮完成设计文档，下一阶段按 a–f 子阶段实现；详见 [docs/18](18-ui-hud-principia-parity.md)。
+- **理由**：当前 v2 已经“像可玩的”，但 HUD/UI 风格与真 Principia 差距大（缺 node editor 配置、prediction length、orbit element compute 等）；轨迹长直线/折角影响可玩性。两者优先于存档/打包。
+- **保留的 v2 差异**：warp-to PE/AP/AN/DN/NODE、A.S.S.、AUTO BURN、HUD 遥测可作为 v2 extension 保留，但不混入 1:1 窗口。
+
+### D027 · 轨迹平滑验收（下一轮实现）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M5.6 验收口径）
+- **要求**：任意 frame/缩放/轨迹长度下，屏幕空间弦高 ≤0.35 px、无 >12 px 长段、C1 连续；不得有可见精度切换；性能不回归。
+- **原因**：当前预测 600 s 采样 + renderer 原始折线（无 Catmull-Rom/Hermite）导致 LEO 每圈 ~9 点；旧游戏 renderer 曾用 Catmull-Rom 细分（`src/render/render.c:144-287`），v2 移植时缺失。
+- **方案**：sim 自适应采样（按中心体角速率/曲率，history 带速度）+ renderer 屏幕空间自适应 cubic Hermite + 细分后抽稀；per-sample frame 变换（已在 M4/M5 修复）。
+- **后果**：具体算法、测试与备选见 [docs/19](19-trail-smoothness.md)。
+
 ---
 
 ## 2. 未决 / 延后项
@@ -267,27 +295,30 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-11
-- **阶段**：**M4/M5 已完成**；下一步 M6（存档/世界管理/打包）。
-- **已完成（M4）**：
-  - `principia-astro`：轨道要素/TNB/参考系/Lagrange；27 个测试；`frames.csv` 16 行 bit-exact。
-  - `principia-render`：glow GL 3.3 impostor 球、恒星、大气、土星环、对数深度、轨迹/标记；30 个测试 + 真实 GL smoke。
-  - app 集成：InGame 3D 画布（背景透明 egui HUD）、相机轨道/缩放/跟随、真实太阳系天体、大气、轨迹；`--frame` 切换。
-  - 截图：`tests/golden/screenshots/m4_ingame.png`；性能 ~168 fps（600 帧 release 墙钟 3.57 s，含启动/预测）。
-- **已完成（M5）**：
-  - `sim::flight`：计划节点（增/删/改/选中/排序）、实时精确 TNB、居中有限燃烧、warp-to、手动油门；`sim::prediction`：coast/plan 轨迹、节点解析标记、落点、后台 worker。
-  - UI：飞行计划面板（节点时间/Δv TNB 编辑、Add/Delete/Warp）、warp/pause、油门/跟随、HUD（时间/速度/高度/温度/Δv/Ap/Pe/AN/DN/预测/落点）。
-  - 测试：M5 黄金/一致性 6 个（coast/plan 终点 vs live/golden、TNB、燃烧执行、预测 worker、90 天有界）；app auto-warp 燃烧测试；M1 黄金 6 场景继续通过；`frames.csv` 16 行 exact。
-  - 预测性能：90 天 600 s 采样后台计算，UI 显示 “computing/ready”；预测/live 一致性 ≤515 m。
-- **未开始**：M6（多存档点/自动存档/F5-F9/打包）、M7（删除旧代码）。`render` 的 DDS 纹理、Ap/Pe 画布标记、RCS/A.S.S. 为后续增强（D024）。
+- **阶段**：**M4/M5 已完成**；**M5.5 UI/HUD 对照设计已完成（本轮）**；下一步 **M5.6 轨迹平滑（下一轮第一优先）**，随后 M5.5a–f，再 M6/M7。
+- **已完成（M4/M5）**：见 [docs/17](17-m4-m5-report.md)：astro/渲染/HUD、飞行计划/居中燃烧/预测 worker/节点；预测↔live ≤515 m；~126 fps；M1 黄金通过。
+- **本轮（2026-12-11）新增**：
+  - clone 真 Principia @ `6fbcaa9`；逐控件分析真 UI（402 行 notes）与旧游戏 UI（919 行 notes）。
+  - 新增 [18 UI/HUD 1:1 对照与目标](18-ui-hud-principia-parity.md)：9 窗口体系、逐窗口布局/控件/文案/单位/交互、旧 vs 真 vs v2 差距矩阵、KSP 专属项 → v2 等价物、M5.5 a–f 子阶段。
+  - 新增 [19 轨迹平滑设计](19-trail-smoothness.md)：根因（采样 600 s、renderer 无插值、history 无速度、frame 基底错配已修）、方案（自适应采样 + 屏幕空间 Hermite）、验收阈值。
+  - 计划插入 M5.5/M5.6；D025–D027。
+- **未开始**：M5.6（下一轮第一优先）、M5.5（设计已就绪）、M6（存档/打包）、M7。
 
-## 4. 下一步（下个会话从这里开始，= M6）
+## 4. 下一步（下个会话从这里开始）
 
-1. **存档管理**：多存档点、改名/删除、`latest` 自动存档、F5/F9 进程内重载；读取现有 v2 ZIP 格式。
-2. **历史 zip 往返**：大历史（10 万点）压测；损坏/版本不匹配错误路径；存档 UI 与 InGame 集成。
-3. **世界管理**：EnterWorld/存档选择接入现有 UI（M3 骨架已具备 LoadWorld/Saves）。
-4. **`cargo xtask package`**：Win/Linux release zip（二进制+config+v2+lang+assets?）；文档/CHANGELOG。
-5. **全功能 e2e**：真实飞行 30 分钟 + 存档/读档 + 语言切换的手动清单；更新 CI/基准。
-6. 记录 M6 基准并更新本节。
+1. **M5.6 轨迹平滑（下一轮第一优先）**：
+   - history 增加速度样本；prediction 自适应采样（角速率/曲率；LEO 目标 ~1–2°/段）；
+   - renderer `TrailPoint` + 屏幕空间自适应 cubic Hermite（弦高 0.35 px、段长 12 px、C1）；frame-space 轨迹/速度；
+   - 多缩放/多 frame/性能/截图测试；更新 docs/19/13/17。
+2. **M5.5 UI/HUD 1:1**：按 [docs/18](18-ui-hud-principia-parity.md) §6：
+   - a 窗口框架 + Main（history/tolerance+steps/target/declutter）；
+   - b FlightPlan/BurnEditor（多计划 A–J、plan length、per-plan steps/tolerance、状态语法、frame/actuator/spherical/time base/±rev/optimize）；
+   - c OrbitAnalyser（intervals/graphs/recurrence/groundtrack/warnings）；
+   - d FrameSelector（树/pin/focus/target/plottable interval）；
+   - e 地图/HUD markers/captions/declutter/轨迹样式；
+   - f DifferentialSlider/排版/单位/本地化/交互打磨。
+3. 之后回到 M6（存档/世界管理/打包）。
+4. 保持 KSP 专属项有 §4.7 等价物；旧游戏差异功能归入 v2 extensions。
 
 ---
 
@@ -301,3 +332,4 @@
 | 2026-12-11 | **M2 完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask gen-config/i18n-import/validate`、`sim` 装载层；黄金测试迁到 sim 并通过；新增 D019（数据布局/float_roundtrip）、D020（存档格式）。 |
 | 2026-12-11 | **M3 完成**：winit/glutin/glow/egui 窗口外壳、6 屏幕、设置/热键/语言、世界管理、真实 GL 截图基准；新增 D021（UI 架构与截图入口）。 |
 | 2026-12-11 | **M4/M5 完成**：astro 轨道/参考系、glow 3D 渲染 + HUD、飞行计划/居中燃烧/预测 worker/节点/预测 UI；真实 GL 截图与 168 fps 基准；新增 D022（预测验收）、D023（参考系）、D024（M4/M5 偏差）。 |
+| 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |

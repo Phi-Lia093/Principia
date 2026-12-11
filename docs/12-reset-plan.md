@@ -478,6 +478,19 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - 测试：M5 一致性 6 个（coast/plan 终点 ≤232 m vs live、燃烧 515 m、TNB 精确、worker、90 天有界）；app auto-warp 燃烧；M1 黄金 6/6；frames 16 行 exact。
 - 偏差：起点为 LEO（无地面发射段）；RCS/A.S.S. 未接物理；warp 无平滑过渡；预测整段非滑窗；D022/D024。
 
+### M5.5 · 游戏内 UI/HUD 与真 Principia 1:1（新增；设计完成 2026-12-11）
+
+- **权威**：以真 Principia KSP 模组（`6fbcaa9`）为准；KSP 专属外壳抽象为 v2 等价物。完整设计见 [18-ui-hud-principia-parity.md](18-ui-hud-principia-parity.md)。
+- **范围**：MainWindow、FlightPlanner（多计划 A–J、plan length、每计划 max steps/tolerance、状态语法、rebase/duplicate、upcoming/ongoing、warp-to）、BurnEditor（frame/actuator/Cartesian↔Spherical TNB/time base/±nodal revolution/optimize）、OrbitAnalyser（intervals/periods/nodal precession/graphs/recurrence/ground track/warnings/final trajectory）、ReferenceFrameSelector（树/pin/focus/target frame/plottable interval）、地图/HUD 轨迹样式与 markers（apsis/node/impact/approach、maneuver trihedron、declutter、caption）、DifferentialSlider/排版/单位/i18n。
+- **子阶段**：a 窗口框架+Main；b FlightPlan/BurnEditor；c OrbitAnalyser；d FrameSelector；e 地图/HUD markers；f 排版/本地化/交互打磨。
+- **退出**：窗口/控件/文案/单位/交互按验收清单与截图对齐真 Principia；KSP 专属项有明确 v2 等价物；端到端（新建计划→编辑→warp→执行→分析→切帧→存档恢复）通过；保留 v2 差异化（warp-to、A.S.S.、AUTO BURN、HUD 遥测）但置于 extension 区。
+
+### M5.6 · 轨道/预测线平滑（新增；下一轮第一优先）
+
+- **要求**：任意 frame、任意缩放、任意轨迹长度下平滑且用户无感；禁止地球直径尺度的长直线拼接；不得用可见的精度切换掩盖。
+- **方案**：sim 自适应采样（角速率/曲率，history 带速度）→ renderer 屏幕空间自适应 cubic Hermite（弦高阈值约 0.35 px）→ 细分后抽稀；frame-space 轨迹/速度正确；浮动原点保持 f64→f32 精度。
+- **退出**：几何/多缩放/多 frame/性能回归测试（见 [19-trail-smoothness.md](19-trail-smoothness.md)）；M4/M5 其余功能不回归。
+
 ### M6 · 存档/世界管理/打包（2–3 周）☐
 
 - 世界多存档点、改名/删除、`latest` 自动存档、F5/F9（进程内重载）。
@@ -491,7 +504,7 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - tag `v2.0`；CHANGELOG；LICENSE/第三方清单。
 - **退出**：仓库只含 v2；`cargo build/test/run` 从干净 clone 可用（数据另备）。
 
-**总估算：18–25 人周**（不含 v2.1 的 AUTO BURN/优化器/IAS15）。
+**总估算：18–25 人周**（不含 v2.1 的 AUTO BURN/优化器/IAS15）。**新增工作**：M5.5 UI/HUD 1:1（预计 3–4 周）与 M5.6 轨迹平滑（预计 1 周），插入 M5 与 M6 之间。
 
 ---
 
@@ -500,7 +513,7 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 1. **物理**：Rust 集成测试调用 C 内核；黄金轨迹（位置/速度/能量/事件时刻）；收敛阶测试（步长减半误差 ~2^5）；事件精度；球谐/大气/燃烧专项。
 2. **星历**：与 `de440s` 抽样点、旧 `test_spk` 检查点对比；10 内核覆盖；大端/多段/center 链。
 3. **数据**：serde schema 往返；zip 存档读写；历史大文件（10 万点）压测；损坏/版本/缺失字段错误路径；Fluent key 完整性。
-4. **UI**：屏幕状态机单元测试（无 GL）；egui 快照测试（可选）；热键映射。
+4. **UI**：屏幕状态机单元测试（无 GL）；egui 快照测试（可选）；热键映射。**M5.5**：真 Principia 逐窗口控件/文案/单位验收清单 + 截图；**M5.6**：屏幕空间弦高/段长/多缩放/多 frame 几何回归。
 5. **渲染**：截图回归（Linux `xvfb` + llvmpipe）；不追求跨 GPU 像素级一致，用结构相似/人工抽检。
 6. **基准**：Criterion + `critcmp` 基线；PR 门禁 >20% 回退失败。
 7. **CI**：Linux/Windows 矩阵；`cargo fmt/clippy -D warnings/test/build`；发布包构建。
@@ -645,6 +658,8 @@ double    pc_sim_time(const pc_sim *s);
 | M3 窗口/UI | ✅ 完成 2026-12-11 | winit/glutin/glow/egui 外壳 + 6 屏幕 + 设置/热键/语言 + 世界管理；真实 GL 截图基准 |
 | M4 渲染/HUD | ✅ 完成 2026-12-11 | astro 参考系（frames 16 行 exact）、glow 渲染器、HUD、真实 GL 截图；~168 fps |
 | M5 飞行/预测 | ✅ 完成 2026-12-11 | 计划节点/居中燃烧/warp-to/预测 worker/HUD；预测↔live ≤515 m；M1 黄金仍通过 |
+| M5.5 UI/HUD 1:1 | ◐ 设计完成 2026-12-11 | 真 Principia 对照文档 18；实现分 a–f 子阶段（下一阶段） |
+| M5.6 轨道平滑 | ☐ 下一轮第一优先 | 设计见 docs/19；自适应采样 + 屏幕空间 Hermite |
 | M6 存档/打包 | ☐ | |
 | M7 旧代码删除 | ☐ | |
 
