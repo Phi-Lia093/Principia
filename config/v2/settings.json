@@ -1,0 +1,100 @@
+{
+  "format_version": 2,
+  "language": "en-US",
+  "window": {
+    "title": "Principia",
+    "width": 1280,
+    "height": 800
+  },
+  "camera": {
+    "fovy_deg": 45.0,
+    "yaw": 0.6,
+    "pitch": 0.95,
+    "dist_min": 500.0,
+    "dist_max": 1e+16
+  },
+  "trails": {
+    "history_cap": 16384,
+    "prediction_cap_total": 458752,
+    "prediction_cap_min": 8192
+  },
+  "ui": {
+    "history_seconds": 86400.0,
+    "fire_predict_seconds": 86400.0,
+    "show_orbit_labels": true
+  },
+  "hotkeys": {
+    "chal_next": {
+      "primary": "Right",
+      "secondary": ">"
+    },
+    "chal_prev": {
+      "primary": "Left",
+      "secondary": "<"
+    },
+    "menu_back": {
+      "primary": "Escape",
+      "secondary": null
+    },
+    "mode_toggle": {
+      "primary": "R",
+      "secondary": null
+    },
+    "panel_main": {
+      "primary": "M",
+      "secondary": null
+    },
+    "pause": {
+      "primary": "Escape",
+      "secondary": null
+    },
+    "quick_load": {
+      "primary": "F9",
+      "secondary": null
+    },
+    "quick_save": {
+      "primary": "F5",
+      "secondary": null
+    },
+    "rcs_back": {
+      "primary": "S",
+      "secondary": null
+    },
+    "rcs_down": {
+      "primary": "Ctrl",
+      "secondary": null
+    },
+    "rcs_fwd": {
+      "primary": "W",
+      "secondary": null
+    },
+    "rcs_left": {
+      "primary": "A",
+      "secondary": null
+    },
+    "rcs_right": {
+      "primary": "D",
+      "secondary": null
+    },
+    "rcs_up": {
+      "primary": "Shift",
+      "secondary": null
+    },
+    "throttle_cut": {
+      "primary": "X",
+      "secondary": null
+    },
+    "throttle_max": {
+      "primary": "Z",
+      "secondary": null
+    },
+    "warp_down": {
+      "primary": "<",
+      "secondary": "Left"
+    },
+    "warp_up": {
+      "primary": ">",
+      "secondary": "Right"
+    }
+  }
+}

@@ -163,6 +163,35 @@
   5. 轨迹采样比较用 **release** 做性能验收；`cargo test` 调试构建跳过计时（C 内核 -O0）。
 - **后果**：M1 交付的 C ABI、ephem 解析、单船积分器、黄金测试可直接作为 M2+ 的基础。
 
+### D019 · v2 数据布局与迁移策略（config/v2 + Fluent）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M2）
+- **背景**：旧 `config/*.json` 仍被冻结的 golden 生成器/旧测试引用（D016），不能在 v2 数据层落地时直接覆盖；v2 又需要稳定的 schema 与路径约定。
+- **决策**：
+  - v2 配置放在 **`config/v2/{scenario,bodies,settings}.json`**；`kernels`/`bodies` 路径相对 **data root**（仓库根/安装目录），场景路径相对 data root 传入。M7 删除旧实现/旧配置后，可整体移到 `config/`（不再改变格式）。
+  - 旧 `config/*.json` 只作为 **迁移源/考古证据**保留；v2 文件由 `cargo xtask gen-config` 生成，禁止手改生成物后再跑转换（会覆盖）。
+  - 语言文件：`lang/en-US.ftl` / `lang/ru-RU.ftl` 与旧 `*.lang` 并存；`cargo xtask i18n-import` 从旧文件生成，之后以 FTL 为准；M3 迁移 UI 字符串、M7 删除 `.lang`。
+  - 数据 JSON 反序列化必须启用 `serde_json` 的 **`float_roundtrip`** 特性：M2 实测未启用时 `132359942688.09077` 会被解析成低 1 ulp 的 double，破坏存档/轨迹的逐位往返（已修复并保留回归测试 `save::float_probe`）。
+- **后果**：M2 的 golden 测试通过 v2 loader 读取配置；旧配置不再参与 v2 运行。
+
+### D020 · 存档格式 v2（明文 ZIP + 语义状态 + JSONL 历史）
+
+- **日期**：2026-12-11
+- **状态**：✅ 已采纳（M2）
+- **格式**：标准 ZIP（deflate），无加密/混淆（D003）：
+  ```
+  <world>.pwz
+    manifest.json
+    savepoints/<slot>/state.json
+    savepoints/<slot>/history.jsonl   # 每行 [t,x,y,z]
+  ```
+  `state.json` 只存 `format_version, sim_time, ship{pos,vel,skin_temp,dv_used}, plan[], camera, frame, history_seconds, fire_predict_seconds`；**不存天体状态**，加载时由 SPK 重建（D006）。
+- **manifest**：world_id/name/created_unix/app_version/scenario/kernels[{path,bytes}]/savepoints。内核当前记录**路径+大小**；完整 SHA256 在 M6 打包/校验阶段决定是否加入（对 3.3 GB 内核每次启动哈希太慢）。
+- **写入**：临时文件 + rename 原子替换；slot 仅允许 `[A-Za-z0-9_-]`（≤48 字符），拒绝路径穿越；版本不匹配报错。
+- **验收**：golden `world_a.state.json` + `world_a.history.csv` 的语义状态/781 个历史点逐位往返；100k 历史点往返（1.22 MB）；损坏/版本错误有测试。
+- **后果**：M6 的存档 UI/自动存档可直接用 `write_world/read_savepoint/list_worlds`；按槽位增量更新（不重写全档）留到 M6。
+
 ---
 
 ## 2. 未决 / 延后项
@@ -184,23 +213,26 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-11
-- **阶段**：**M1 已完成**；下一步 M2（星历/数据层收口：v2 配置 schema、zip 存档、Fluent）。
-- **已完成（M1）**：
-  - **C11 单船内核**：`c/include/principia_core.h` + `c/src/{world,ephem_eval,gravity,atmo,integrator,api}.c` + `unity.c`（约 1.6k 行），无 I/O/字符串/SDL；动态数组（无 64 体上限）、单船状态、无星历回退（D006）、事件求根（撞击按事件时刻天体位置求根；过热步级检测）。
-  - **Rust 包装**：`crates/core-sys`（手写 `#[repr(C)]` ABI + safe handles，唯一 unsafe crate）、`crates/core`（`World`/`Sim`，`Arc<World>` 生命周期，安全 API）、`crates/ephem`（DAF/SPK 解析 + 只读 mmap + Rust 校验求值，5 个测试）。
-  - **黄金对比**：`crates/core/tests/golden_m1.rs` 对 6 个场景全部通过（按 D017 口径）：02/06 逐位一致；01 199.7 m/0.226 m/s；03 82.5 m/0.090 m/s + Δv 校验；04 撞击落点在地表（|alt|<10 m，时间比 v1 早 3.36 s，v1 自身误差）；05 过热时刻与 v1 完全一致（10.804942 s）；1 年 LEO 能量漂移 1.62e-4。
-  - **性能**（release，机器当前比 M0 慢 ~1.57×）：1 年 LEO 5.2–6.0 s（同机 v1 6.03 s，持平）、90 天预测 1.37–1.46 s、1 年日心 0.009 s。
-  - **工程**：`cargo fmt --check`、`cargo clippy -D warnings`、debug/release 全工作区测试、release 构建全部通过；C 内核 `-Wall -Wextra` 无警告。
-- **未开始**：M2（v2 数据层）、M3–M7。`sim`/`data`/`render`/`ui`/`app`/`xtask` 仍是 M0 骨架。
+- **阶段**：**M2 已完成**；下一步 M3（winit/egui 窗口外壳 + 输入/设置 + i18n 接线）。
+- **已完成（M2）**：
+  - **v2 数据层 `principia-data`**：`Scenario`/`Bodies`/`Settings` serde schema（version=2、路径相对 data root、密集校验）；JSON 读写用 `float_roundtrip`；`Settings` 外部文件缺省/保存；18 个可重绑定热键动作。
+  - **存档 v2**：ZIP + `manifest.json` + `savepoints/<slot>/{state.json,history.jsonl}`；原子里程碑写；slot 校验；版本错误；`list_worlds`/`read_savepoint`。golden 语义状态/历史逐位往返（781 点，29 KB）；100k 点 1.22 MB。
+  - **Fluent i18n**：`en-US.ftl`（290 key）/`ru-RU.ftl`（180 key，缺省回退 en-US）；缺失语言/消息回退；key 对账（legacy 转换无丢失）。
+  - **`xtask`**：`gen-config`（旧 config → `config/v2`）、`i18n-import`（`.lang` → `.ftl`）、`validate`（配置/星历覆盖/设置/语言）。
+  - **`principia-sim` 装载层**：`load()`（scenario+bodies+10 kernels，D006 覆盖校验）→ `LoadedScenario::into_simulation()`（C 描述符构建）；`Simulation` 提供 state/time/step/thrust/prediction-clone；missing kernel/coverage 报错。
+  - **测试迁移**：黄金 6 场景从 `crates/core/tests` 迁到 `crates/sim/tests/golden_m1.rs`，改用 v2 loader 后结果不变（01 199.7 m/0.226 m/s、02/06 逐位、03 82.5 m/0.090 m/s、04 落点在地表、05 过热一致）；新增 `real_system`（33/33 天体 J2000 与 golden 逐位一致，模拟器 34 体可步进）。
+  - **M2 基准**（release，当前机器）：世界装载 **0.001 s**（33 体/10 内核/1271 段）；构建 <1 ms；1 天步进 0.011 s；10k 历史存档 51,398 B（写 8 ms/读 2 ms）；1 年 LEO 3.802 s、90 天预测 0.916 s。
+  - **工程**：fmt/clippy（-D warnings）/debug+release 全工作区测试/release 构建/`cargo xtask validate`/app smoke 全部通过。
+- **未开始**：M3–M7。`render`/`ui`/`app` 仍是骨架；参考系/预测/存档 golden 的参考系/预测部分留 M4/M5。
 
-## 4. 下一步（下个会话从这里开始，= M2）
+## 4. 下一步（下个会话从这里开始，= M3）
 
-1. **v2 数据 schema**：`scenario.json`/`bodies.json`/`settings.json`（serde + 版本号）；把 M1 测试里的 legacy 配置解析（`crates/core/tests/support`）替换为 `principia-data` 的正式 loader。
-2. **存档 v2**：明文 zip（deflate）+ `state.json` + `history.jsonl`；只存 sim_time/ship/plan/camera/frame，天体由星历重建；原子写；往返测试。
-3. **Fluent**：`lang/en-US.ftl`/`ru-RU.ftl` 从旧 `.lang` 迁移；`T()` 移除；key 完整性校验进 `cargo test`/xtask。
-4. **`principia-sim` 起步**：世界装载（ephem + 数据层）、预测 worker 的 C API 克隆/步进封装、机动/燃烧编排（M2 先做数据部分，M5 做飞行）。
-5. 用 `tests/golden/` 的预测/参考系/存档语义数据补测试（M2/M4/M5 逐步消费）。
-6. 记录 M2 基准（启动装载、存档大小/读写时间）并与 M0/M1 对比；更新本节。
+1. **窗口外壳**：winit + glutin + glow + egui（D001）；`app` 主循环；窗口尺寸/标题来自 `Settings`，关闭时保存 settings。
+2. **输入/设置**：把 `Settings.hotkeys`（`HOTKEY_ACTIONS` 的 primary/secondary）映射到 winit 键；实现暂停/时间倍率/面板开关等 UI 动作；设置文件读写往返。
+3. **i18n 接线**：`data::I18n` 的 `text()` 包装替换旧 `T()`；语言切换（en-US/ru-RU）即时生效；缺失 key 警告。
+4. **基础画布**：egui 菜单（开始/设置/退出）+ 空场景；用 `principia-sim` 装载真实世界并显示体数/时间（渲染器仍 M4，可先画简单 egui 文本）。
+5. **验收**：窗口可开/关、设置持久化、语言切换、加载真实太阳系不崩溃；`cargo test`/clippy/fmt/CI 绿。
+6. 记录 M3 基准（启动到首帧、egui UI 帧时间）并更新本节。
 
 ---
 
@@ -211,3 +243,4 @@
 | 2026-12-09 | 创建本文件；记录 D001–D015（重置版四项确认 + 用户原则 + 文档约定）。 |
 | 2026-12-09 | **M0 完成**：tag `legacy-final`、`tests/golden/` 基线、Cargo workspace + CI、Rust 1.100.1 本地验证；新增 D016（基线冻结）。 |
 | 2026-12-11 | **M1 完成**：C11 单船内核 + cbindgen-free FFI + `ephem`/`core` 包装 + 黄金对比/计时/能量测试全绿；新增 D017（黄金口径与 v1 事件缺陷）、D018（M1 偏差记录）。 |
+| 2026-12-11 | **M2 完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask gen-config/i18n-import/validate`、`sim` 装载层；黄金测试迁到 sim 并通过；新增 D019（数据布局/float_roundtrip）、D020（存档格式）。 |

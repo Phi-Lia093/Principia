@@ -16,7 +16,7 @@
 | FFI | `crates/core-sys` | 手写 `#[repr(C)]` + safe handles；唯一 `unsafe` crate（`build.rs` 用 `cc`） |
 | 安全包装 | `crates/core` | `World`/`Sim`，`Arc<World>` 生命周期，`CoreError` |
 | 星历 | `crates/ephem` | DAF/SPK 解析、只读 mmap、`PcEphemSeg`/`PcNaifMap` 生成、Rust 校验求值；5 个测试 |
-| 黄金测试 | `crates/core/tests/golden_m1.rs` + `tests/support/` | 6 个场景、事件/能量/性能断言 |
+| 黄金测试 | `crates/sim/tests/golden_m1.rs` + `tests/support/`（M1 时位于 `crates/core/tests`，M2 随 v2 loader 迁移） | 6 个场景、事件/能量/性能断言 |
 | 基线 | `tests/golden/`（M0） | 冻结的 v1 数据；对比政策见其 README |
 
 M1 未改动 legacy `src/`、`Makefile*`、`test/`（只读参考）。`crates/sim`/`data`/`render`/`ui`/`app`/`xtask` 仍是 M0 骨架。
@@ -92,7 +92,7 @@ cargo test --release -p principia-core --test golden_m1 m1_timing_baseline -- --
 
 ## 7. M2 交接
 
-- 用 `principia-data` 取代 `crates/core/tests/support` 的 legacy 配置解析（现支持 `config/bodies.json` + golden CSV + scenario JSON）。
+- 用 `principia-data` 取代 `crates/core/tests/support` 的 legacy 配置解析（现支持 `config/v2/` + golden CSV + scenario JSON）——**M2 已完成**，见 [15](15-m2-report.md)。
 - 把 `Ephemeris::load` 的世界装载从测试支持提升为 `sim` 的正式入口；校验内核覆盖/缺文件（D006）。
 - 存档 v2：只存 sim_time/ship/plan/camera/frame；天体由星历重建；zip + JSONL 历史。
 - Fluent 迁移；`xtask validate`（配置/内核/语言）。

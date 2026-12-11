@@ -416,16 +416,25 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 **M1 实际产物**：
 - `c/include/principia_core.h` + `c/src/{world,ephem_eval,gravity,atmo,integrator,api}.c`（+ unity.c），约 1.6k 行 C11；单船、无 I/O/字符串/SDL、无星历回退。
 - `crates/core-sys`（手写 `#[repr(C)]` ABI + safe handles，唯一 `unsafe` crate）、`crates/core`（`World`/`Sim`）、`crates/ephem`（DAF/SPK 解析 + mmap；5 个测试）。
-- `crates/core/tests/golden_m1.rs`：6 场景全部通过；02/06 逐位一致，01/03 在 200 m/0.23 m/s 内（自适应步长序列的舍入敏感性），04 落点在地表、05 过热时刻与 v1 完全一致；1 年 LEO 能量漂移 1.62e-4。
+- `crates/sim/tests/golden_m1.rs`（M1 时在 `crates/core/tests`，M2 随 v2 loader 迁移）：6 场景全部通过；02/06 逐位一致，01/03 在 200 m/0.23 m/s 内（自适应步长序列的舍入敏感性），04 落点在地表、05 过热时刻与 v1 完全一致；1 年 LEO 能量漂移 1.62e-4。
 - 性能（release，同机 v1 归一化）：1 年 LEO 5.2–6.0 s（v1 同机 6.03 s）、90 天预测 1.37–1.46 s、1 年日心 0.009 s。
 - **偏差与验收口径**：见 D017（事件容差、v1 事件插值缺陷）与 D018（ephem 提前、手写 FFI、mmap unsafe 例外、unity TU）。§4.4 的“<5 s / <1.5 s”是 M0 机器上的目标；当前机器慢约 1.57×，按同机 v1 归一化为持平。
 
-### M2 · 星历 + 数据层（2–3 周）☐
+### M2 · 星历 + 数据层（2–3 周）✅ 完成（2026-12-11）
 
 - `ephem` 解析 10 个内核；C 求值与旧 `test_spk` 检查点一致；多内核/center 链/大端。
 - `data`：scenario/bodies/settings serde；zip 存档 + JSONL 历史读写；Fluent 加载/回退 en-US。
 - `xtask validate`：配置/内核/资产/语言校验。
 - **退出**：装载真实太阳系、存档往返、历史往返、`test_real` 等价测试通过。
+
+**M2 实际产物**：
+- v2 schema + 生成器：`config/v2/{scenario,bodies,settings}.json` 由 `cargo xtask gen-config` 从旧配置生成；`lang/{en-US,ru-RU}.ftl` 由 `i18n-import` 生成（290/180 key，ru 缺省回退 en-US）。
+- `principia-data`：serde 模型/校验、外部 settings、ZIP+JSONL 存档（原子写、slot 校验、版本检查）、Fluent；11 个单测 + 2 个存档集成测试。
+- `xtask validate`：33 体/10 内核/1271 段覆盖、设置、语言 key 对账全部通过。
+- `principia-sim`：`load()` + `LoadedScenario::into_simulation()` + `Simulation`（step/clone/thrust）；缺内核/覆盖不足报错（D006）。
+- 测试迁移：黄金 6 场景改用 v2 loader（结果不变），新增真实太阳系 33/33 天体 J2000 逐位一致；`crates/sim/tests/{golden_m1,real_system,m2_baseline}.rs`。
+- 基准（release）：装载 0.001 s、1 天步进 0.011 s、10k 历史存档 51 KB（写 8 ms/读 2 ms）、golden 存档 781 点 29 KB、100k 点 1.22 MB。
+- 偏差/决策：D019（`config/v2` 迁移布局、serde_json `float_roundtrip`）、D020（存档 ZIP 结构）。
 
 ### M3 · 窗口/UI 骨架（3 周）☐
 
@@ -611,7 +620,7 @@ double    pc_sim_time(const pc_sim *s);
 |---|---|---|
 | M0 基线/工位 | ✅ 完成 2026-12-09 | 黄金数据 0.42 MB、tag `legacy-final`、workspace + CI |
 | M1 C11 内核 | ✅ 完成 2026-12-11 | 单船内核 + FFI + ephem/core 包装；黄金 6/6；能量 1.62e-4；同机性能与 v1 持平 |
-| M2 星历/数据 | ☐ | |
+| M2 星历/数据 | ✅ 完成 2026-12-11 | v2 schema + ZIP 存档 + Fluent + `xtask gen-config/i18n-import/validate` + `sim` 装载；黄金 6/6、真实太阳系 33/33 |
 | M3 窗口/UI | ☐ | |
 | M4 渲染/HUD | ☐ | |
 | M5 飞行/预测 | ☐ | |

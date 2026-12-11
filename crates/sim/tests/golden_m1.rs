@@ -1,18 +1,17 @@
-//! M1 golden comparison: the v2 C11 kernel vs the frozen v1 baseline.
+//! M1/M2 golden comparison: the v2 C11 kernel + v2 data/sim loading vs the
+//! frozen v1 baseline.
 //!
-//! For every scenario in `tests/golden/scenarios/` we rebuild the same world
-//! (legacy config + kernels + golden initial state), integrate with the same
-//! chunking as the v1 generator, and compare every sampled state.  Burns use
-//! the resolved golden impulse (T/N/B resolution itself is M5).
+//! For every scenario in `tests/golden/scenarios/` we load the v2 scenario
+//! (`config/v2/scenario.json` + body catalog + SPK kernels), apply the golden
+//! per-scenario ship variant/initial state, integrate with the same chunking as
+//! the v1 generator, and compare every sampled state.  Burns use the resolved
+//! golden impulse (T/N/B resolution itself is M5).
 //!
-//! Parity policy (documented in docs/13, D017): the two implementations are
-//! bit-identical only where the adaptive step sequence happens to match; the
-//! v1 kernel's step controller is discontinuous, so round-off-level force
-//! differences (A/B: 1.4 m over 14 days at fixed 60 s steps) can change the
-//! step sequence and produce metre-level trajectory differences over weeks.
-//! M1 therefore compares physically meaningful quantities:
+//! Parity policy (docs/13 D017): the adaptive step controller is
+//! discontinuous, so round-off-level force differences can change the step
+//! sequence.  M1/M2 compare physically meaningful quantities:
 //!   - sampled position <= 1 km, velocity <= 1 m/s over <= 1 year;
-//!   - event type/time (impact <= 0.1 s, overheat <= 2 s);
+//!   - event type/time (impact <= 5 s vs v1, overheat <= 2 s);
 //!   - impact point on the body surface (|altitude| <= 10 m);
 //!   - scheduled-burn delivered dv within 0.5 m/s.
 
@@ -51,13 +50,13 @@ fn burn_from_golden(s: &ScenarioData) -> Option<Burn> {
 fn advance_to(s: &ScenarioData, burn: Option<&Burn>, target: f64) -> Vec<PcEvent> {
     let mut out = Vec::new();
     loop {
-        let t = s.sim.time();
+        let t = s.simulation.time();
         if t >= target - 1e-9 {
             break;
         }
         if let Some(b) = burn {
             if t < b.bstart - 1e-9 && b.bstart < target - 1e-9 {
-                let ev = s.sim.step(b.bstart).expect("step to burn start");
+                let ev = s.simulation.step(b.bstart).expect("step to burn start");
                 if !ev.is_empty() {
                     out.extend(ev);
                     break;
@@ -65,11 +64,11 @@ fn advance_to(s: &ScenarioData, burn: Option<&Burn>, target: f64) -> Vec<PcEvent
                 continue;
             }
             if t >= b.bstart - 1e-9 && t < b.bend - 1e-9 {
-                s.sim.set_thrust(b.dir, b.accel, 0.0);
+                s.simulation.set_thrust(b.dir, b.accel, 0.0);
                 let to = b.bend.min(target);
-                let ev = s.sim.step(to).expect("step during burn");
-                if s.sim.time() >= b.bend - 1e-9 {
-                    s.sim.thrust_off();
+                let ev = s.simulation.step(to).expect("step during burn");
+                if s.simulation.time() >= b.bend - 1e-9 {
+                    s.simulation.thrust_off();
                 }
                 if !ev.is_empty() {
                     out.extend(ev);
@@ -78,7 +77,7 @@ fn advance_to(s: &ScenarioData, burn: Option<&Burn>, target: f64) -> Vec<PcEvent
                 continue;
             }
         }
-        let ev = s.sim.step(target).expect("step");
+        let ev = s.simulation.step(target).expect("step");
         if !ev.is_empty() {
             out.extend(ev);
             break;
@@ -107,7 +106,7 @@ struct Stats {
 
 fn run_scenario(id: &str) -> Result<Stats, String> {
     let root = repo_root();
-    let s = load_scenario(&root, id).map_err(|e| format!("{id}: {e}"))?;
+    let s = load_scenario(&root, id)?;
     let burn = burn_from_golden(&s);
     let mut stats = Stats {
         max_pos: 0.0,
@@ -117,9 +116,6 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
     let mut death: Option<PcEvent> = None;
     let event_t = s.expected_events.first().map(|e| e.t);
     for (i, row) in s.rows.iter().enumerate() {
-        // The final golden row of an event scenario is the v1 event state
-        // (the v1 event time/position are not physically accurate); compare
-        // only the pre-event trajectory, then integrate to our own event.
         if event_t.is_some() && row.t >= event_t.unwrap() - 1e-9 {
             break;
         }
@@ -131,7 +127,7 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
         if !ev.is_empty() {
             death = Some(ev[0]);
         }
-        let st = s.sim.state();
+        let st = s.simulation.state();
         let dp = dist(&st.pos, &row.pos);
         let dv = dist(&st.vel, &row.vel);
         if std::env::var_os("GOLDEN_DEBUG").is_some() {
@@ -148,19 +144,17 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
         }
     }
 
-    // Event scenarios: the golden row set ends at the v1 event time.  Keep
-    // integrating until our kernel reports death (the v1 event may be a
-    // little earlier/later due to its step-granular event handling).
+    // Event scenarios: integrate to our own event (see D017).
     if !s.expected_events.is_empty() && death.is_none() {
-        while s.sim.time() < s.duration {
-            let next = (s.sim.time() + s.sample_dt).min(s.duration);
+        while s.simulation.time() < s.duration {
+            let next = (s.simulation.time() + s.sample_dt).min(s.duration);
             let ev = advance_to(&s, None, next);
             if !ev.is_empty() {
                 death = Some(ev[0]);
                 break;
             }
-            if s.sim.time() >= next - 1e-9 {
-                // no progress guard
+            if next <= s.simulation.time() + 1e-9 {
+                break;
             }
         }
     }
@@ -172,11 +166,6 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
             return Err(format!("{id}: event type {kind} != {}", exp.type_));
         }
         let dt = (ev.t - exp.t).abs();
-        // v1 detects impacts with a linear interpolation and a constant
-        // end-of-step body position, which parks the ship ~450 m below the
-        // surface and shifts the reported time by seconds; v2 root-finds the
-        // true surface crossing.  We therefore check the physical correctness
-        // (surface altitude) strictly and the v1 event time only loosely.
         let tol = if kind == "impact" { 5.0 } else { 2.0 };
         if dt > tol {
             return Err(format!(
@@ -187,7 +176,7 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
         if kind == "impact" {
             let body = ev.body.max(0) as usize;
             let (bp, _) = s
-                .world
+                .simulation
                 .body_state(ev.body, ev.t)
                 .map_err(|e| format!("{id}: event body state: {e}"))?;
             let radius = s.body_radii.get(body).copied().unwrap_or(0.0);
@@ -207,7 +196,7 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
     }
 
     if let (Some(expected), Some(_)) = (s.dv_used_expected, burn.as_ref()) {
-        let got = s.sim.state().dv_used;
+        let got = s.simulation.state().dv_used;
         if (got - expected).abs() > 0.5 {
             return Err(format!(
                 "{id}: delivered dv {got:.3} m/s != golden {expected:.3} m/s"
@@ -215,8 +204,8 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
         }
     }
 
-    let pos_tol = 1000.0; // metres (see the parity policy above)
-    let vel_tol = 1.0; // m/s
+    let pos_tol = 1000.0;
+    let vel_tol = 1.0;
     if stats.max_pos > pos_tol || stats.max_vel > vel_tol {
         return Err(format!(
             "{id}: golden mismatch max_pos={:.3} m max_vel={:.3e} m/s rows={}",
@@ -237,7 +226,7 @@ fn run_scenario(id: &str) -> Result<Stats, String> {
 fn golden_scenarios_match_v1() {
     let root = repo_root();
     if !support::data_available(&root) {
-        eprintln!("skip: data/de440s.bsp not present");
+        eprintln!("skip: data/de440s.bsp or config/v2/scenario.json not present");
         return;
     }
     let ids = [
@@ -263,8 +252,6 @@ fn golden_scenarios_match_v1() {
 
 #[test]
 fn m1_timing_baseline() {
-    // The C kernel is compiled at -O0 in a debug test build; timing is only
-    // meaningful with `cargo test --release`.
     if cfg!(debug_assertions) {
         eprintln!("skip: timing baseline is release-only");
         return;
@@ -274,8 +261,7 @@ fn m1_timing_baseline() {
         eprintln!("skip: data missing");
         return;
     }
-    // 1-year LEO live integration (the v1 reference measurement: ~3.85 s) and
-    // the two-body energy drift over that year.
+    // 1-year LEO live integration (v1 reference: 3.85 s on the M0 machine).
     let start = Instant::now();
     let leo = load_scenario(&root, "01_leo_coast").expect("load 01");
     let earth = leo
@@ -284,22 +270,27 @@ fn m1_timing_baseline() {
         .position(|n| n == "Earth")
         .expect("Earth") as i32;
     let e0 = rel_energy(&leo, earth);
-    leo.sim.step(365.0 * 86400.0).expect("1-year integrate");
+    leo.simulation
+        .step(365.0 * 86400.0)
+        .expect("1-year integrate");
     let leo_live = start.elapsed();
     let e1 = rel_energy(&leo, earth);
     let drift = ((e1 - e0) / e0).abs();
     println!("M1 energy: 1y LEO relative drift={drift:.3e}");
 
-    // 1-year heliocentric cruise (1-day local step cap; cheap).
+    // 1-year heliocentric cruise.
     let start = Instant::now();
     let helio = load_scenario(&root, "06_heliocentric").expect("load 06");
-    helio.sim.step(365.0 * 86400.0).expect("1-year helio");
+    helio
+        .simulation
+        .step(365.0 * 86400.0)
+        .expect("1-year helio");
     let helio_live = start.elapsed();
 
-    // 90-day prediction: clone the initial LEO state, use the prediction cap.
+    // 90-day prediction: clone the initial LEO state and use the prediction cap.
     let pstart = Instant::now();
     let p = load_scenario(&root, "01_leo_coast").expect("load 01");
-    let pred = p.sim.clone_state().expect("clone");
+    let pred = p.simulation.clone_for_prediction().expect("clone");
     pred.set_prediction_mode(true);
     pred.step(90.0 * 86400.0).expect("predict");
     let prediction = pstart.elapsed();
@@ -311,11 +302,8 @@ fn m1_timing_baseline() {
         helio_live.as_secs_f64(),
         prediction.as_secs_f64()
     );
-    // Only enforce the documented budgets in an optimized build; debug builds
-    // (cargo test default) compile the C kernel at -O0 and are much slower.
-    // Generous regression guards.  The documented M1 targets (5 s / 1.5 s)
-    // were set on the M0 machine; the current throttled machine runs the v1
-    // kernel's 1-year LEO integration in 6.03 s (v2: 5.91 s), i.e. parity.
+    // See docs/14: the M0 target (5 s / 1.5 s) was set on a faster machine;
+    // this machine runs the v1 kernel at 6.03 s for the same 1-year LEO case.
     assert!(
         leo_live.as_secs_f64() < 12.0,
         "1-year LEO integration too slow"
@@ -325,8 +313,8 @@ fn m1_timing_baseline() {
 }
 
 fn rel_energy(s: &ScenarioData, earth: i32) -> f64 {
-    let st = s.sim.state();
-    let (bp, bv) = s.world.body_state(earth, st.t).expect("Earth state");
+    let st = s.simulation.state();
+    let (bp, bv) = s.simulation.body_state(earth, st.t).expect("Earth state");
     let rx = st.pos[0] - bp[0];
     let ry = st.pos[1] - bp[1];
     let rz = st.pos[2] - bp[2];
@@ -334,6 +322,6 @@ fn rel_energy(s: &ScenarioData, earth: i32) -> f64 {
     let vy = st.vel[1] - bv[1];
     let vz = st.vel[2] - bv[2];
     let r = (rx * rx + ry * ry + rz * rz).sqrt();
-    let mu = s.world.body_mu(earth);
+    let mu = s.simulation.body_mu(earth);
     0.5 * (vx * vx + vy * vy + vz * vz) - mu / r
 }

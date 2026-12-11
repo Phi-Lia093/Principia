@@ -6,3 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "Plain-text data: JSON config/settings, zip saves + JSONL history, Fluent i18n (M2)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+fluent-bundle = "0.16"
+unic-langid = "0.9"

@@ -8,6 +8,11 @@ publish.workspace = true
 description = "Simulation orchestration: single ship, prediction worker, plans/burns, trails (M1-M5)."
 
 [dependencies]
+principia-data = { path = "../data" }
 principia-core = { path = "../core" }
 principia-ephem = { path = "../ephem" }
-principia-astro = { path = "../astro" }
+thiserror = "2"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -1,0 +1,74 @@
+{
+  "format_version": 2,
+  "name": "Solar System",
+  "g": 6.6743e-11,
+  "epoch_jd": 2451545.0,
+  "kernels": [
+    "data/de440s.bsp",
+    "data/mar099s.bsp",
+    "data/mar099.bsp",
+    "data/jup365.bsp",
+    "data/sat441.bsp",
+    "data/nep097.bsp",
+    "data/ura111l.bsp",
+    "data/plu060.bsp",
+    "data/ceres_1900_2100.bsp",
+    "data/vesta_1900_2100.bsp"
+  ],
+  "bodies": "config/v2/bodies.json",
+  "integrator": {
+    "rtol": 1e-10,
+    "atol_pos": 1.0,
+    "atol_vel": 0.001,
+    "h_initial": 60.0,
+    "h_max": 100.0,
+    "max_steps": 2000000,
+    "h_max_local": false,
+    "h_max_local_live": true
+  },
+  "view": {
+    "prediction_horizon_s": 7776000.0,
+    "prediction_cache_mult": 4.0,
+    "warp_rates": [
+      0.0,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0,
+      100000.0,
+      1000000.0,
+      10000000.0
+    ],
+    "dv_increment": 1000.0,
+    "default_frame": "HCI",
+    "burn_warp_max": 10.0
+  },
+  "ship": {
+    "name": "Ship",
+    "mass": 5000.0,
+    "radius": 2.0,
+    "color": [
+      0.35,
+      0.85,
+      1.0
+    ],
+    "thrust": 800000.0,
+    "isp": 300.0,
+    "fuel": 4000.0,
+    "rcs_thrust": 2000.0,
+    "torque": 2000.0,
+    "drag_cd": 0.0,
+    "max_skin_temp": 0.0,
+    "pos": [
+      -27559969482.806046,
+      132361381153.54352,
+      57418653286.25131
+    ],
+    "vel": [
+      -29784.947498495447,
+      2642.844772221818,
+      -2180.6450690318698
+    ]
+  }
+}

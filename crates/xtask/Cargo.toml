@@ -6,3 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "Dev automation: package/validate/gen (M2/M6)."
+
+[dependencies]
+principia-data = { path = "../data" }
+principia-ephem = { path = "../ephem" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
