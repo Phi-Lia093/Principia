@@ -38,6 +38,8 @@ pub struct Args {
     pub demo_node: bool,
     pub frame: Option<String>,
     pub demo_warp: bool,
+    pub camera_dist: Option<f64>,
+    pub warp_index: Option<usize>,
 }
 
 impl Default for Args {
@@ -52,6 +54,8 @@ impl Default for Args {
             demo_node: false,
             frame: None,
             demo_warp: false,
+            camera_dist: None,
+            warp_index: None,
         }
     }
 }
@@ -64,6 +68,8 @@ fn usage() {
     println!("  --frames N           frames before the screenshot (default 3)");
     println!("  --screen NAME        title|new|load|settings|saves|ingame (screenshot/staging)");
     println!("  --language CODE      override UI language for this run (staging)");
+    println!("  --camera-dist M      staging: set orbit camera distance in metres");
+    println!("  --warp-index N       staging: start at warp-rate index N");
     println!("  --help");
     println!("  --help");
 }
@@ -89,6 +95,22 @@ pub fn parse_args() -> Result<Option<Args>, Box<dyn Error>> {
             "--demo-node" => args.demo_node = true,
             "--frame" => args.frame = Some(it.next().ok_or("--frame needs a value")?),
             "--demo-warp" => args.demo_warp = true,
+            "--warp-index" => {
+                args.warp_index = Some(
+                    it.next()
+                        .ok_or("--warp-index needs a value")?
+                        .parse()
+                        .map_err(|_| "--warp-index must be an integer")?,
+                )
+            }
+            "--camera-dist" => {
+                args.camera_dist = Some(
+                    it.next()
+                        .ok_or("--camera-dist needs a value")?
+                        .parse()
+                        .map_err(|_| "--camera-dist must be a number")?,
+                )
+            }
             "--frames" => {
                 args.frames = it
                     .next()
@@ -146,6 +168,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     app.apply_demo_node(args.demo_node);
     app.apply_frame(args.frame.as_deref());
     app.apply_demo_warp(args.demo_warp);
+    app.apply_camera_dist(args.camera_dist);
+    app.apply_warp_index(args.warp_index);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -284,6 +308,23 @@ impl App {
         }
     }
 
+    fn apply_camera_dist(&mut self, dist: Option<f64>) {
+        if let (Some(game), Some(dist)) = (self.game.as_mut(), dist) {
+            game.camera.dist = dist.clamp(1.0e4, 1.0e16);
+            game.update_hud(&mut self.model);
+        }
+    }
+
+    fn apply_warp_index(&mut self, index: Option<usize>) {
+        if let (Some(game), Some(index)) = (self.game.as_mut(), index) {
+            let n = game.warp_rates().len();
+            if n > 0 {
+                game.flight.warp_index = index.min(n - 1);
+                game.flight.paused = game.warp_rate() <= 0.0;
+            }
+        }
+    }
+
     fn apply_frame(&mut self, frame: Option<&str>) {
         let Some(frame) = frame else { return };
         if let Some(game) = self.game.as_mut() {
@@ -379,8 +420,9 @@ impl App {
                 false
             };
             if handled {
-                if let Some(game) = &self.game {
+                if let Some(game) = self.game.as_mut() {
                     game.update_hud(&mut self.model);
+                    game.maybe_request_prediction();
                 }
                 return;
             }
@@ -829,8 +871,25 @@ fn scene_for_game(game: &GameState, width: u32, height: u32) -> Option<Scene> {
     ));
     scene.history = game.history.iter().map(|s| point_tr(s.pos, s.t)).collect();
     if let Some(pred) = &game.prediction {
-        scene.prediction = pred.coast.iter().map(|p| point_tr(p.pos, p.t)).collect();
-        scene.plan_prediction = pred.plan.iter().map(|p| point_tr(p.pos, p.t)).collect();
+        // Reuse the last completed prediction while the worker computes the
+        // next one.  When the whole curve is already in the past (very high
+        // warp outrunning the worker) it is still the best description of a
+        // coasting orbit, so keep drawing it rather than making the line
+        // disappear; once there is any future sample, clip the past.
+        let coast_has_future = pred.coast.iter().any(|p| p.t >= st.t);
+        scene.prediction = pred
+            .coast
+            .iter()
+            .filter(|p| !coast_has_future || p.t >= st.t - 1e-6)
+            .map(|p| point_tr(p.pos, p.t))
+            .collect();
+        let plan_has_future = pred.plan.iter().any(|p| p.t >= st.t);
+        scene.plan_prediction = pred
+            .plan
+            .iter()
+            .filter(|p| !plan_has_future || p.t >= st.t - 1e-6)
+            .map(|p| point_tr(p.pos, p.t))
+            .collect();
         for m in &pred.markers {
             scene.markers.push(Marker::new(
                 point_tr(m.pos, m.t),

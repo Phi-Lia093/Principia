@@ -341,3 +341,38 @@ sample(t0), sample(t1) → 屏幕点 p0,p1
 - **精度**：Hermite 降采样容差 10 m 对屏幕可能过大（近景）；渲染误差由屏幕自适应补齐，必要时把预测容差降到 1 m/局部加密。
 - **frame 变换成本**：ECEF 每个采样点求 basis；缓存/插值；如果成为瓶颈，先在惯性 frame 生成曲线，再逐点变换。
 - **高 warp sim 线程**：C 内核固定步长模式可能需要实现；若短期不做，限制 max warp 避免卡顿。
+
+---
+
+## 13. M5.6 实现记录（2026-12-12）
+
+**已实现（核心管线）**：
+
+1. **轨迹平滑（renderer）**：`build_trail_geometry` 对每个连续的前方可视 strip 用 Catmull-Rom（C¹）插值，转换为 cubic Bézier 后按**屏幕空间**递归细分：
+   - 弦长 > `TRAIL_MAX_SEGMENT_PX = 12 px` 或弦高（中点偏差）> `TRAIL_MAX_CHORD_PX = 0.35 px` 时继续细分；
+   - 最大深度 10；细分后再按 1 px 抽稀；顶点/线数上限沿用；
+   - camera-plane / NaN 仍会打断 strip；f64→camera-relative f32 保持不变。
+   - 新增 12 点/圈的粗轨道回归测试：任何相邻输出段 ≤18 px，且顶点数大于输入点数（证明细分生效）。
+2. **自适应预测采样（sim）**：默认 `sample_dt = 0`，按中心体角速率取约 **12°/样本**（LEO 实测最大间隔 **184.8 s**；旧固定 600 s ≈ 39°）。显式 `sample_dt` 仍可用于确定性测试。
+3. **异步单槽 worker（sim）**：`PredictionWorker` 从"无界任务队列"改为 **单槽请求/单槽结果**：新请求覆盖待处理请求，结果只保留最新；worker 忙时不会积压旧预测。请求不再阻塞 UI。
+4. **app 预测生命周期**：
+   - 删除"每 2 s 全量重算 90 天"的定时器；只在计划/节流/燃烧结束/warp 到达/预测将过期时请求；
+   - 新预测未就绪时继续画旧预测；过去样本裁剪，**整条都已过期时仍保留旧曲线**（coast 轨道形状仍有效），避免高 warp 时线消失；
+   - 预测剩余 <10% 时后台刷新；HUD 显示 `computing`；
+   - 燃烧结束自动 re-anchor。
+5. **warp 帧预算（app）**：每帧最多约 **6 ms**、最多 64 个 ≤50 000 s 的积分片；未消化的游戏时间进入 `sim_backlog`，下一帧继续；事件/暂停清空 backlog。高 warp 下 warp 推进速度可能低于标称倍率，但渲染不 hitch。
+6. **CLI staging**：`--camera-dist METRES`、`--warp-index N` 用于截图/性能验证。
+
+**实测**：
+- `cargo test --workspace --all-targets` 全绿；clippy `-D warnings` 全绿。
+- 90 天 LEO 自适应预测约 42k 点，app 启动+预测+截图约 7 s（release）。
+- 最高 warp（1e7）300 帧墙钟 3.5 s（≈85 fps，含启动/预测），T+≈259 d；无 >1 帧 hitch；预测线保留旧曲线并显示 computing。
+- 截图：`tests/golden/screenshots/m56_zoom.png`（2e7 m，ECI，平滑 LEO 环）。
+
+**本轮未完成的 docs/22 完整目标（后续）**：
+
+- 仍是 Catmull-Rom（positions）而非带速度的 Hermite；屏幕误差由 12° 采样 + 自适应细分保证，未实现按真实曲线误差的严格上界。
+- 未实现**计划增量重算**：编辑节点后仍重算整条 plan；单槽 worker 保证不积压，但大计划编辑仍有一次全量成本。
+- 未实现**独立 sim 线程**；warp 用主线程帧预算 + backlog。
+- 未实现**点火期间的短 horizon live 预测**：燃烧中保留旧预测，结束后 re-anchor；M5.7 接入真实油门/方向时再补。
+- 未做持久 VBO/几何缓存；每帧重建 CPU 顶点（已验证不是瓶颈）。

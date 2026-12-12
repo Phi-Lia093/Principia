@@ -288,7 +288,7 @@
 ### D029 · 实时轨迹/预测管线（推翻旧的全量重算）
 
 - **日期**：2026-12-12
-- **状态**：✅ 已采纳（M5.6 设计依据，设计见 [docs/22](22-realtime-trajectory-pipeline.md)）
+- **状态**：✅ 已采纳并**核心实现**（2026-12-12；设计见 [docs/22](22-realtime-trajectory-pipeline.md)，实现记录 §13）
 - **决定**：放弃"每 2 s 在后台整段重算 90 天 + 原始折线绘制"的旧方案，改为：
   - sim 线程固定步 + 双缓冲快照；
   - 预测 worker 单槽输入/输出、≤50 Hz、预算式、可取消；
@@ -331,22 +331,25 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-12
-- **阶段**：**M0–M5 已完成**；**M5.5 UI 对照 / M5.6 实时管线 / M5.7 玩法与 A.S.S. 设计已完成（本轮）**；下一步 **M5.6 实现（下一轮第一优先）**，随后 M5.7、M5.5，再 M6/M7。
+- **阶段**：**M0–M5 已完成**；**M5.6 实时轨迹/预测管线核心已实现（2026-12-12）**；M5.5/M5.7 设计完成。下一步 **M5.7 A.S.S./玩法**，随后 M5.5，再 M6/M7。
 - **已完成（M4/M5）**：见 [docs/17](17-m4-m5-report.md)：astro/渲染/HUD、飞行计划/居中燃烧/预测 worker/节点；预测↔live ≤515 m；~126 fps；M1 黄金通过。
 - **本轮（2026-12-12）新增**：
   - clone MechJeb2 @ `2863190`；真 Principia @ `6fbcaa9`。
   - [20 玩法循环](20-gameplay-loop.md)：PLAN→WARP→IGNITION→BURN→CUTOFF 循环、节点编辑、盲点火、A.S.S. 推力矢量、主引擎/RCS、控制/时间规则、HUD 布局（无 navball）。
   - [21 A.S.S./飞行模型](21-ass-attitude-flight.md)：A.S.S. 推力矢量/目标公式、瞬时切换、主引擎有限燃烧、AUTO BURN、RCS 六向平移、测试（无姿态动力学/navball）。
   - [22 实时轨迹/预测管线](22-realtime-trajectory-pipeline.md)：C¹ Hermite + 屏幕空间自适应重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火；推翻旧全量重算。
-  - 计划插入 M5.6（实时管线，下一轮第一优先）/M5.7（A.S.S./玩法）；D028–D030。
+  - 计划插入 M5.6（实时管线，核心已实现）/M5.7（A.S.S./玩法）；D028–D030。
   - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
-- **未开始**：M5.6、M5.7、M5.5（实现）、M6、M7。
+- **M5.6 实现（2026-12-12）**：屏幕空间自适应 Catmull-Rom 细分、12° 自适应预测采样、单槽 worker、旧预测复用/裁剪、6 ms warp 帧预算/backlog、CLI staging；全工作区测试/clippy 绿；详见 docs/22 §13。剩余：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO。
+- **未开始**：M5.7、M5.5（实现）、M6、M7。
 
 ## 4. 下一步（下个会话从这里开始）
 
-1. **M5.6 实时轨迹/预测管线（下一轮第一优先，docs/22）**：
-   - a 曲线/Hermite/降采样；b 屏幕自适应采样；c 异步单槽预测；d 计划增量；e sim 线程/warp；f app 接线/替换现有 worker+trail。
-   - 先做可复现的几何/性能测试，再替换实现；同时覆盖 ECI/ECEF/HCI、90 天、warp、点火。
+1. **M5.6 后续 polish（可选，随 M5.7 联动）**：
+   - 曲线换成带速度的 cubic Hermite（现在 Catmull-Rom 已 C¹、屏幕细分）；
+   - 计划增量只重算编辑点之后；
+   - 点火期间短 horizon live 预测；
+   - 独立 sim 线程/持久 VBO（当前 6 ms 帧预算 + 每帧重建已无可见 hitch）。
 2. **M5.7 飞行模型/A.S.S./玩法（docs/20/21）**：
    - a A.S.S. 推力矢量/目标解析；b 主引擎/有限燃烧/AUTO BURN；c RCS 六向平移/模式；d A.S.S. 窗口/HUD/节点执行/warp/存档；e 玩法验收。
    - C 内核保持 6-DOF；无姿态状态；每子步按 A.S.S. 方向调用 `pc_sim_set_thrust`，RCS 作为附加加速度；M1/M5 黄金不变。
@@ -368,3 +371,4 @@
 | 2026-12-11 | **M4/M5 完成**：astro 轨道/参考系、glow 3D 渲染 + HUD、飞行计划/居中燃烧/预测 worker/节点/预测 UI；真实 GL 截图与 168 fps 基准；新增 D022（预测验收）、D023（参考系）、D024（M4/M5 偏差）。 |
 | 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |
 | 2026-12-12 | **玩法/管线设计**：clone MechJeb2 `2863190`；分析真 Principia 预测管线、MechJeb A.S.S./姿态/节点执行、旧游戏姿态；新增 docs/20 玩法循环、docs/21 A.S.S./飞行模型、docs/22 实时轨迹管线；计划插入 M5.7；D028–D030。 |
+| 2026-12-12 | **M5.6 核心实现**：屏幕空间自适应 Catmull-Rom 轨迹、12° 自适应预测采样、单槽预测 worker、旧预测复用/裁剪、6 ms warp 帧预算；新增 CLI staging；全工作区测试/clippy 绿；剩余项见 docs/22 §13。 |

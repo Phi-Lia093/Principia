@@ -46,6 +46,15 @@ const NEAR_Z: f64 = 1e-6;
 const MIN_BODY_PX: f64 = 2.5;
 /// Trail decimation threshold in pixels (legacy decimated to ~1 px spacing).
 const DECIMATE_PX: f64 = 1.0;
+/// Screen-space cap for one emitted trail segment: longer chords are
+/// subdivided even if their sagitta is small.  Keeps a trail from showing
+/// visible straight runs at high zoom.
+const TRAIL_MAX_SEGMENT_PX: f64 = 12.0;
+/// Maximum screen-space sagitta (distance from the cubic to its chord) before
+/// a trail segment is subdivided.  Sub-pixel so the polyline reads as a curve.
+const TRAIL_MAX_CHORD_PX: f64 = 0.35;
+/// Safety cap on adaptive trail subdivision depth.
+const TRAIL_MAX_DEPTH: u8 = 10;
 /// Legacy clear colour.
 const BACKGROUND: [f32; 4] = [6.0 / 255.0, 8.0 / 255.0, 12.0 / 255.0, 1.0];
 /// Atmosphere shell colour (legacy fixed light blue; the shell is a visual
@@ -902,8 +911,18 @@ fn link_program(
     Ok(program)
 }
 
-/// Append the CPU geometry for one trail: decimated camera-relative vertices
-/// plus one `LineDraw` per contiguous on-screen strip.
+/// Append the CPU geometry for one trail: a C¹ Catmull-Rom curve through the
+/// samples, adaptively subdivided in screen space, then decimated to at most
+/// ~1 px spacing.
+///
+/// The renderer receives only positions (clients are not required to ship
+/// velocities), so a centripetal-ish Catmull-Rom is used as the C¹ interpolant:
+/// for a segment `p1..p2` the tangents are `(p2−p0)/2` and `(p3−p1)/2`.  The
+/// curve is converted to cubic Bézier form and split recursively while its
+/// screen chord is longer than [`TRAIL_MAX_SEGMENT_PX`] or the midpoint sags
+/// more than [`TRAIL_MAX_CHORD_PX`] from the chord.  This is the piece that
+/// makes the coarse (formerly 600 s) prediction samples read as a curve at any
+/// zoom instead of a chain of long straight segments.
 ///
 /// This is deliberately a pure function (no GL, no `Renderer`) so the trail
 /// projection can be unit-tested headlessly: the renderer's only job is to
@@ -913,9 +932,7 @@ fn link_program(
 ///
 /// A strip starts at the first usable sample and is broken when the path goes
 /// behind the camera or contains a non-finite sample (a line crossing the
-/// camera plane would otherwise sweep across the whole screen). Samples closer
-/// than [`DECIMATE_PX`] to the previous kept sample are dropped, matching the
-/// legacy ~1 px trail decimation.
+/// camera plane would otherwise sweep across the whole screen).
 fn build_trail_geometry(
     view: &crate::camera::CameraView,
     points: &[Vec3],
@@ -927,43 +944,183 @@ fn build_trail_geometry(
     if points.len() < 2 || !(focal_px.is_finite() && focal_px > 0.0) {
         return;
     }
-    let mut strip_start: Option<usize> = None;
-    let mut last_screen: Option<(f64, f64)> = None;
+    let mut strip: Vec<Vec3> = Vec::new();
     for point in points {
         if !math::is_finite(*point) {
-            flush_strip(vertices, draws, strip_start.take());
-            last_screen = None;
+            emit_trail_strip(view, &strip, color, focal_px, vertices, draws);
+            strip.clear();
             continue;
         }
         let cam = view.world_to_camera(*point);
         if !math::is_finite(cam) || cam[2] <= NEAR_Z {
             // Behind the camera: break the strip so the line does not wrap
             // around the horizon.
-            flush_strip(vertices, draws, strip_start.take());
-            last_screen = None;
+            emit_trail_strip(view, &strip, color, focal_px, vertices, draws);
+            strip.clear();
             continue;
         }
-        let sx = cam[0] / cam[2] * focal_px;
-        let sy = cam[1] / cam[2] * focal_px;
-        if let Some((lx, ly)) = last_screen {
-            if (sx - lx).abs() < DECIMATE_PX && (sy - ly).abs() < DECIMATE_PX {
-                continue;
-            }
-        }
-        if vertices.len() >= MAX_VERTICES {
-            flush_strip(vertices, draws, strip_start.take());
-            break;
-        }
-        if strip_start.is_none() {
-            strip_start = Some(vertices.len());
-        }
-        vertices.push(Vertex {
-            pos: [cam[0] as f32, cam[1] as f32, cam[2] as f32],
-            rgba: color,
-        });
-        last_screen = Some((sx, sy));
+        strip.push(*point);
     }
-    flush_strip(vertices, draws, strip_start);
+    emit_trail_strip(view, &strip, color, focal_px, vertices, draws);
+}
+
+/// Project one world point to `(screen_x, screen_y, camera_position)`, or
+/// `None` when it is behind/at the camera plane or non-finite.
+fn project_trail_point(
+    view: &crate::camera::CameraView,
+    point: Vec3,
+    focal_px: f64,
+) -> Option<((f64, f64), Vec3)> {
+    if !math::is_finite(point) {
+        return None;
+    }
+    let cam = view.world_to_camera(point);
+    if !math::is_finite(cam) || cam[2] <= NEAR_Z {
+        return None;
+    }
+    Some((
+        (cam[0] / cam[2] * focal_px, cam[1] / cam[2] * focal_px),
+        cam,
+    ))
+}
+
+fn lerp3(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+    math::add(a, math::scale(math::sub(b, a), t))
+}
+
+/// Convert a Catmull-Rom segment (`p0,p1,p2,p3`) to cubic Bézier controls
+/// `[b0,b1,b2,b3]` from `p1` to `p2`.
+fn catmull_rom_to_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3) -> [Vec3; 4] {
+    let m1 = math::scale(math::sub(p2, p0), 0.5);
+    let m2 = math::scale(math::sub(p3, p1), 0.5);
+    [
+        p1,
+        math::add(p1, math::scale(m1, 1.0 / 3.0)),
+        math::sub(p2, math::scale(m2, 1.0 / 3.0)),
+        p2,
+    ]
+}
+
+fn bezier_point(b: &[Vec3; 4], t: f64) -> Vec3 {
+    let ab = lerp3(b[0], b[1], t);
+    let bc = lerp3(b[1], b[2], t);
+    let cd = lerp3(b[2], b[3], t);
+    let abc = lerp3(ab, bc, t);
+    let bcd = lerp3(bc, cd, t);
+    lerp3(abc, bcd, t)
+}
+
+/// De Casteljau split at t = 0.5.
+fn split_bezier(b: &[Vec3; 4]) -> ([Vec3; 4], [Vec3; 4]) {
+    let p01 = lerp3(b[0], b[1], 0.5);
+    let p12 = lerp3(b[1], b[2], 0.5);
+    let p23 = lerp3(b[2], b[3], 0.5);
+    let p012 = lerp3(p01, p12, 0.5);
+    let p123 = lerp3(p12, p23, 0.5);
+    let mid = lerp3(p012, p123, 0.5);
+    ([b[0], p01, p012, mid], [mid, p123, p23, b[3]])
+}
+
+/// Emit one contiguous front-of-camera strip as a subdivided curve.
+fn emit_trail_strip(
+    view: &crate::camera::CameraView,
+    strip: &[Vec3],
+    color: [f32; 4],
+    focal_px: f64,
+    vertices: &mut Vec<Vertex>,
+    draws: &mut Vec<LineDraw>,
+) {
+    if strip.len() < 2 {
+        return;
+    }
+    let start = vertices.len();
+    let Some((screen, cam)) = project_trail_point(view, strip[0], focal_px) else {
+        return;
+    };
+    if !emit_trail_vertex(vertices, cam, color) {
+        return;
+    }
+    let mut state = TrailState {
+        last_screen: Some(screen),
+    };
+    for i in 0..strip.len() - 1 {
+        let p0 = strip[i.saturating_sub(1)];
+        let p1 = strip[i];
+        let p2 = strip[i + 1];
+        let p3 = strip[(i + 2).min(strip.len() - 1)];
+        let control = catmull_rom_to_bezier(p0, p1, p2, p3);
+        emit_trail_bezier(view, &control, focal_px, 0, color, vertices, &mut state);
+    }
+    if vertices.len().saturating_sub(start) >= 2 {
+        flush_strip(vertices, draws, Some(start));
+    }
+}
+
+struct TrailState {
+    last_screen: Option<(f64, f64)>,
+}
+
+fn emit_trail_vertex(vertices: &mut Vec<Vertex>, cam: Vec3, color: [f32; 4]) -> bool {
+    if vertices.len() >= MAX_VERTICES {
+        return false;
+    }
+    vertices.push(Vertex {
+        pos: [cam[0] as f32, cam[1] as f32, cam[2] as f32],
+        rgba: color,
+    });
+    true
+}
+
+fn emit_trail_screen_point(
+    view: &crate::camera::CameraView,
+    point: Vec3,
+    color: [f32; 4],
+    focal_px: f64,
+    vertices: &mut Vec<Vertex>,
+    state: &mut TrailState,
+) {
+    let Some((screen, cam)) = project_trail_point(view, point, focal_px) else {
+        return;
+    };
+    if let Some((lx, ly)) = state.last_screen {
+        if (screen.0 - lx).abs() < DECIMATE_PX && (screen.1 - ly).abs() < DECIMATE_PX {
+            return;
+        }
+    }
+    if emit_trail_vertex(vertices, cam, color) {
+        state.last_screen = Some(screen);
+    }
+}
+
+fn emit_trail_bezier(
+    view: &crate::camera::CameraView,
+    control: &[Vec3; 4],
+    focal_px: f64,
+    depth: u8,
+    color: [f32; 4],
+    vertices: &mut Vec<Vertex>,
+    state: &mut TrailState,
+) {
+    let Some((s0, _)) = project_trail_point(view, control[0], focal_px) else {
+        return;
+    };
+    let Some((s3, _)) = project_trail_point(view, control[3], focal_px) else {
+        return;
+    };
+    let chord = ((s3.0 - s0.0).powi(2) + (s3.1 - s0.1).powi(2)).sqrt();
+    let mid = bezier_point(control, 0.5);
+    let deviation = project_trail_point(view, mid, focal_px).map_or(0.0, |(sm, _)| {
+        let cx = 0.5 * (s0.0 + s3.0);
+        let cy = 0.5 * (s0.1 + s3.1);
+        ((sm.0 - cx).powi(2) + (sm.1 - cy).powi(2)).sqrt()
+    });
+    if depth < TRAIL_MAX_DEPTH && (chord > TRAIL_MAX_SEGMENT_PX || deviation > TRAIL_MAX_CHORD_PX) {
+        let (left, right) = split_bezier(control);
+        emit_trail_bezier(view, &left, focal_px, depth + 1, color, vertices, state);
+        emit_trail_bezier(view, &right, focal_px, depth + 1, color, vertices, state);
+    } else {
+        emit_trail_screen_point(view, control[3], color, focal_px, vertices, state);
+    }
 }
 
 /// Close the current line strip into a draw command, if it has >= 2 vertices.
@@ -1098,6 +1255,60 @@ mod tests {
     }
 
     #[test]
+    fn coarse_orbit_samples_are_smoothed_into_short_screen_segments() {
+        // 12 samples for a full orbit is what the live prediction used to look
+        // like at 600 s in LEO.  Screen-space adaptive Catmull-Rom subdivision
+        // must turn that polygon into short, curved segments.
+        let camera = app_like_camera();
+        let view = CameraView::new(camera);
+        let focal_px = camera.focal_px(1600.0);
+        let basis = view.basis();
+        let orbit_radius = 6.771e6;
+        let mut points = Vec::new();
+        for i in 0..12 {
+            let theta = std::f64::consts::TAU * f64::from(i) / 12.0;
+            let offset = math::add(
+                math::scale(basis.right, orbit_radius * theta.cos()),
+                math::scale(basis.up, orbit_radius * theta.sin()),
+            );
+            points.push(math::add(TARGET, offset));
+        }
+        points.push(points[0]);
+
+        let mut vertices = Vec::new();
+        let mut draws = Vec::new();
+        build_trail_geometry(
+            &view,
+            &points,
+            PREDICTION_COLOR,
+            focal_px,
+            &mut vertices,
+            &mut draws,
+        );
+        assert_eq!(draws.len(), 1);
+        assert!(
+            vertices.len() > points.len(),
+            "adaptive subdivision should add vertices, got {}",
+            vertices.len()
+        );
+        for pair in vertices.windows(2) {
+            let a = (
+                f64::from(pair[0].pos[0]) / f64::from(pair[0].pos[2]) * focal_px,
+                f64::from(pair[0].pos[1]) / f64::from(pair[0].pos[2]) * focal_px,
+            );
+            let b = (
+                f64::from(pair[1].pos[0]) / f64::from(pair[1].pos[2]) * focal_px,
+                f64::from(pair[1].pos[1]) / f64::from(pair[1].pos[2]) * focal_px,
+            );
+            let gap = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+            assert!(
+                gap <= TRAIL_MAX_SEGMENT_PX * 1.5,
+                "coarse orbit emitted a {gap:.1} px straight segment"
+            );
+        }
+    }
+
+    #[test]
     fn trail_splits_at_the_camera_plane_and_on_invalid_samples() {
         let camera = app_like_camera();
         let view = CameraView::new(camera);
@@ -1136,7 +1347,10 @@ mod tests {
             1,
             "only the two on-screen samples form a strip"
         );
-        assert_eq!(draws[0].count, 2);
+        assert!(
+            draws[0].count >= 2,
+            "smooth strip needs at least two vertices"
+        );
         assert!(vertices.iter().all(|v| f64::from(v.pos[2]) > 0.0));
 
         // A non-finite sample in the middle also breaks the strip.
@@ -1158,9 +1372,9 @@ mod tests {
             &mut draws,
         );
         assert_eq!(draws.len(), 2);
-        assert_eq!(draws[0].count, 2);
-        assert_eq!(draws[1].count, 2);
-        assert_eq!(vertices.len(), 4);
+        assert!(draws[0].count >= 2);
+        assert!(draws[1].count >= 2);
+        assert!(vertices.len() >= 4);
     }
 
     #[test]

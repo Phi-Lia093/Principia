@@ -275,6 +275,44 @@ fn prediction_90d_stays_bound() {
 }
 
 #[test]
+fn adaptive_prediction_sampling_is_dense_enough_for_smooth_trails() {
+    let root = support::repo_root();
+    if !support::data_available(&root) {
+        eprintln!("skip: data missing");
+        return;
+    }
+    let s = support::load_scenario(&root, "01_leo_coast").expect("load scenario");
+    let pred = prediction::predict(
+        &s.simulation,
+        &PredictionInput {
+            horizon: 3600.0,
+            sample_dt: 0.0,
+            plan: Default::default(),
+            include_plan: false,
+        },
+    )
+    .expect("predict");
+    let mut max_gap: f64 = 0.0;
+    for pair in pred.coast.windows(2) {
+        max_gap = max_gap.max(pair[1].t - pair[0].t);
+    }
+    println!(
+        "adaptive prediction: {} points, max gap {:.1} s",
+        pred.coast.len(),
+        max_gap
+    );
+    assert!(
+        pred.coast.len() >= 15,
+        "adaptive sampling too sparse: {} points",
+        pred.coast.len()
+    );
+    assert!(
+        max_gap <= 300.0,
+        "adaptive sample gap {max_gap:.1} s too large for a LEO trail"
+    );
+}
+
+#[test]
 fn prediction_worker_returns_result() {
     let root = support::repo_root();
     if !support::data_available(&root) {

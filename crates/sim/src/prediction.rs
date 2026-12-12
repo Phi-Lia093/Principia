@@ -1,12 +1,13 @@
 //! M5 forward predictions: coast + plan trajectories, resolved node markers,
 //! and a background worker (one thread, stale results discarded by id).
 
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 use principia_core::{PcEvent, PC_EVENT_IMPACT, PC_EVENT_OVERHEAT};
 
-use crate::flight::{run_until, Flight, Plan, V3};
+use crate::flight::{self, run_until, Flight, Plan, V3};
 use crate::{SimResult, Simulation};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,7 +60,7 @@ impl PredictionInput {
     pub fn coast(horizon: f64) -> Self {
         Self {
             horizon,
-            sample_dt: suggest_sample_dt(horizon),
+            sample_dt: 0.0,
             plan: Plan::new(),
             include_plan: false,
         }
@@ -68,30 +69,49 @@ impl PredictionInput {
     pub fn with_plan(horizon: f64, plan: Plan) -> Self {
         Self {
             horizon,
-            sample_dt: suggest_sample_dt(horizon),
+            sample_dt: 0.0,
             plan,
             include_plan: true,
         }
     }
 
     fn dt(&self) -> f64 {
-        if self.sample_dt > 0.0 {
-            self.sample_dt
-        } else {
-            suggest_sample_dt(self.horizon)
-        }
+        self.sample_dt
     }
 }
 
-/// Trail sample spacing: dense near the ship, coarse for long horizons.
+/// Legacy helper: a fixed sample spacing for callers that want one.  The
+/// normal path uses `sample_dt = 0`, i.e. curvature-adaptive sampling.
 pub fn suggest_sample_dt(horizon: f64) -> f64 {
-    // Dense enough not to alias low orbits in the rendered trail for the
-    // default 90-day horizon (LEO period is ~1.5 h).
     if horizon <= 90.0 * 86400.0 {
         600.0
     } else {
         3600.0
     }
+}
+
+/// Adaptive sample spacing for the current state: target ~12 degrees of
+/// central-body orbital phase per sample.  The renderer subdivides the C¹
+/// curve in screen space, so this only has to keep the interpolant close to
+/// the true trajectory.
+fn adaptive_sample_dt(sim: &Simulation, remaining: f64) -> f64 {
+    const TARGET_ANGLE: f64 = 12.0 * std::f64::consts::PI / 180.0;
+    let st = sim.state();
+    let central = sim.central_body();
+    if central >= 0 {
+        if let Ok((cp, cv)) = sim.body_state(central, st.t) {
+            let r = flight::vsub(st.pos, cp);
+            let v = flight::vsub(st.vel, cv);
+            let rn = flight::norm(r);
+            if rn > 1.0 {
+                let omega = flight::norm(flight::cross(r, v)) / (rn * rn);
+                if omega > 0.0 {
+                    return (TARGET_ANGLE / omega).clamp(30.0, 1800.0).min(remaining);
+                }
+            }
+        }
+    }
+    remaining.clamp(30.0, 3600.0)
 }
 fn point(sim: &Simulation) -> PredictionPoint {
     let st = sim.state();
@@ -133,7 +153,13 @@ fn sample_mission(
     flight.plan = plan.clone();
     let mut points = vec![point(&clone)];
     let mut impact = None;
-    let mut target = (t_start + dt).min(t_end);
+    let mut target = (t_start
+        + if dt > 0.0 {
+            dt
+        } else {
+            adaptive_sample_dt(&clone, t_end - t_start)
+        })
+    .min(t_end);
     loop {
         let outcome = run_until(&clone, &mut flight, target)?;
         if let Some(hit) = impact_of(&outcome.events) {
@@ -154,7 +180,12 @@ fn sample_mission(
         if clone.time() < target - 1e-6 {
             break;
         }
-        target = (target + dt).min(t_end);
+        let step = if dt > 0.0 {
+            dt
+        } else {
+            adaptive_sample_dt(&clone, t_end - clone.time())
+        };
+        target = (target + step).min(t_end);
     }
     Ok((points, impact, flight.plan))
 }
@@ -210,38 +241,66 @@ struct JobResult {
     result: Result<Prediction, String>,
 }
 
+#[derive(Default)]
+struct Shared {
+    /// Single pending job: a newer request overwrites an older one, exactly
+    /// like Principia's `RecurringThread` input slot.  This is what keeps warp
+    /// and active burns from queuing minutes of stale predictions.
+    job: Mutex<Option<Job>>,
+    /// Single result slot: only the latest completed prediction survives.
+    result: Mutex<Option<JobResult>>,
+    wake: Condvar,
+    stop: AtomicBool,
+}
+
+/// Background prediction with single-slot request/result semantics.
+///
+/// `request` never blocks and never queues: if the worker is busy, the new
+/// request replaces the pending one; the caller keeps drawing the previous
+/// prediction until a result appears via `try_recv`.
 pub struct PredictionWorker {
-    tx: Option<Sender<Job>>,
-    rx: Receiver<JobResult>,
+    shared: Arc<Shared>,
     next_id: u64,
     thread: Option<JoinHandle<()>>,
 }
 
 impl PredictionWorker {
     pub fn new() -> Self {
-        let (job_tx, job_rx) = channel::<Job>();
-        let (res_tx, res_rx) = channel::<JobResult>();
+        let shared = Arc::new(Shared::default());
+        let worker_shared = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("principia-prediction".to_string())
-            .spawn(move || {
-                while let Ok(job) = job_rx.recv() {
-                    let result = predict(&job.sim, &job.input).map_err(|e| e.to_string());
-                    if res_tx.send(JobResult { id: job.id, result }).is_err() {
-                        break;
+            .spawn(move || loop {
+                let job = {
+                    let mut slot = worker_shared.job.lock().expect("prediction job mutex");
+                    while slot.is_none() && !worker_shared.stop.load(Ordering::Relaxed) {
+                        slot = worker_shared
+                            .wake
+                            .wait(slot)
+                            .expect("prediction job condvar");
                     }
-                }
+                    if worker_shared.stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    slot.take()
+                };
+                let Some(job) = job else { continue };
+                let result = predict(&job.sim, &job.input).map_err(|e| e.to_string());
+                *worker_shared
+                    .result
+                    .lock()
+                    .expect("prediction result mutex") = Some(JobResult { id: job.id, result });
             })
             .ok();
         Self {
-            tx: Some(job_tx),
-            rx: res_rx,
+            shared,
             next_id: 1,
             thread,
         }
     }
 
-    /// Queue a prediction; returns its id.  Stale results are ignored by the
-    /// caller (compare ids).
+    /// Queue a prediction; returns its id.  The worker coalesces this with any
+    /// newer request; the caller compares ids to discard stale results.
     pub fn request(&mut self, sim: &Simulation, input: PredictionInput) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -249,18 +308,23 @@ impl PredictionWorker {
             Ok(s) => s,
             Err(_) => return id,
         };
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Job { id, sim, input });
-        }
+        *self.shared.job.lock().expect("prediction job mutex") = Some(Job { id, sim, input });
+        self.shared.wake.notify_one();
         id
     }
 
     pub fn try_recv(&self) -> Option<(u64, Result<Prediction, String>)> {
-        self.rx.try_recv().ok().map(|r| (r.id, r.result))
+        self.shared
+            .result
+            .lock()
+            .expect("prediction result mutex")
+            .take()
+            .map(|r| (r.id, r.result))
     }
 
     pub fn shutdown(&mut self) {
-        self.tx = None;
+        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.wake.notify_all();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }

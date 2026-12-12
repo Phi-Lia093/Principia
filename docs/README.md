@@ -4,7 +4,7 @@
 > 依据：源码逐行阅读 + include/符号图 + 8 个 headless 测试实跑 + 自建基准（Windows 10 / MSYS2 UCRT64 / GCC 16.2）。**未修改任何源码**。
 
 > **当前方向（2026-12-09 起）**：项目已确认切换为**重置版 v2** —— **C11 物理内核 + Rust 外壳**、移除 SDL/ImGui/PRAAR、纯文本配置/存档（明文 zip）、winit+glutin+glow+egui、Fluent、只做单船。权威计划见 [12-reset-plan.md](12-reset-plan.md)，决策记录见 [13-decisions-log.md](13-decisions-log.md)。
-> **当前进度（2026-12-12）**：**M0–M5 已完成**；**M5.5/M5.6/M5.7 设计完成**；下一步 **M5.6 实时轨迹/预测管线（下一轮第一优先）**，随后 **M5.7 A.S.S./玩法**、**M5.5 UI/HUD 1:1**，再 M6/M7。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)、[20 玩法](20-gameplay-loop.md)、[21 A.S.S.](21-ass-attitude-flight.md)、[22 实时管线](22-realtime-trajectory-pipeline.md)。
+> **当前进度（2026-12-12）**：**M0–M5 已完成**；**M5.6 实时轨迹/预测管线核心已实现**；**M5.5/M5.7 设计完成**；下一步 **M5.7 A.S.S./玩法**，随后 **M5.5 UI/HUD 1:1**，再 M6/M7。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)、[20 玩法](20-gameplay-loop.md)、[21 A.S.S.](21-ass-attitude-flight.md)、[22 实时管线](22-realtime-trajectory-pipeline.md)。
 > `00–11` 是**旧实现的事实分析**（继续作为参考）；其中 `09` 的“渐进式改造”方向已被 `12` 取代。
 
 ---
@@ -14,7 +14,7 @@
 1. **这是什么**：C99 + SDL2 + OpenGL 3.3 的 n-body 太空飞行游戏，真实太阳系（JPL SPK）+ 自适应 Dormand–Prince RK45，时间冻结/加速、无限预测、机动节点、战役、PRAAR 存档。详见 [00-overview.md](00-overview.md)。
 2. **健康度**：核心数值代码是**资产**（2,300 行、0 warning、120+ 断言、1 年 LEO 积分约 4 s）；外壳与数据层是**负债**（`main.c` 6,452 行、`main()` 4,261 行 = 66%，`UIState` 300 行双向共享，6 个软件渲染窗口）。详见 [08-code-health.md](08-code-health.md)。
 3. **核心积分器**：**保留 C**（升 C11、去 SDL、明确 ABI、修 64 体/OOM/NaN/事件精度），不因语言重写。实测 LEO 1 年能量漂移 2.16e-4（`h_max=100`）；现有测试的 5e-16 来自 1 AU“轨道”，代表性弱。详见 [10-integrator-decision.md](10-integrator-decision.md)。
-4. **重置版 v2（已确认）**：C11 内核 + Rust 外壳；删除 SDL/ImGui/PRAAR/多船/战役/星历回退/环境变量；配置与存档纯文本（存档 = 明文 zip），i18n 用 Fluent；窗口用 winit+glutin+glow+egui。计划 M0–M7，插入 M5.5（UI 1:1）/M5.6（轨迹平滑），约 22–30 人周。详见 [12-reset-plan.md](12-reset-plan.md) 与 [13-decisions-log.md](13-decisions-log.md)。
+4. **重置版 v2（已确认）**：C11 内核 + Rust 外壳；删除 SDL/ImGui/PRAAR/多船/战役/星历回退/环境变量；配置与存档纯文本（存档 = 明文 zip），i18n 用 Fluent；窗口用 winit+glutin+glow+egui。计划 M0–M7，插入 M5.5（UI 1:1）/M5.6（实时轨迹管线）/M5.7（A.S.S./玩法），约 25–35 人周。详见 [12-reset-plan.md](12-reset-plan.md) 与 [13-decisions-log.md](13-decisions-log.md)。
 5. **最该先做的**：M0 用旧 C 实现录黄金轨迹 → 建 Cargo workspace + CI → 抽取单船 C11 内核。删除旧代码前必须先有基线。
 6. **构建现状**：本机从“只有 git”安装 MSYS2 UCRT64 后，**8/8 headless 测试全过、完整游戏可在原生 Windows 编译链接**（strip 后 1.29 MiB）；GL 3.3 e2e 因 headless 无 EGL 未跑。详见 [11-environment-and-verification.md](11-environment-and-verification.md)。
 
@@ -83,7 +83,7 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步（M5.6 → M5.7 → M5.5 → M6）**：见 [13 决策日志](13-decisions-log.md) §4——先实时轨迹/预测管线（[22](22-realtime-trajectory-pipeline.md)），再 A.S.S./玩法（[20](20-gameplay-loop.md)/[21](21-ass-attitude-flight.md)），再 UI/HUD 1:1（[18](18-ui-hud-principia-parity.md)），最后存档/打包。
+1. **v2 下一步（M5.7 → M5.5 → M6）**：见 [13 决策日志](13-decisions-log.md) §4——M5.6 核心已实现（[22](22-realtime-trajectory-pipeline.md) §13）；下一步 A.S.S./玩法（[20](20-gameplay-loop.md)/[21](21-ass-attitude-flight.md)），再 UI/HUD 1:1（[18](18-ui-hud-principia-parity.md)），最后存档/打包。
 2. **M3 已完成**：winit/glutin/glow/egui 外壳、6 屏幕、设置/热键/语言、世界管理；真实 GL 截图基准 `tests/golden/screenshots/m3_*.png`。
 3. **M2 已完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask`、`sim` 装载；33/33 天体逐位一致。
 4. **M1 已完成**：C11 单船内核 + Rust FFI；黄金 6/6、能量 1.62e-4、同机性能与 v1 持平（[14](14-m1-report.md)）。

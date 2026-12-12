@@ -47,6 +47,9 @@ pub struct GameState {
     pub prediction_id: u64,
     pub last_prediction_request: Instant,
     pub prediction_dirty: bool,
+    pub prediction_inflight: bool,
+    /// Game-time not yet simulated because the per-frame CPU budget ran out.
+    pub sim_backlog: f64,
     pub frames: Vec<String>,
     pub frame: String,
     pub camera: OrbitCamera,
@@ -92,6 +95,8 @@ impl GameState {
             prediction_id: 0,
             last_prediction_request: Instant::now(),
             prediction_dirty: true,
+            prediction_inflight: false,
+            sim_backlog: 0.0,
             frames,
             frame,
             camera: OrbitCamera::default(),
@@ -155,7 +160,16 @@ impl GameState {
             PredictionInput::with_plan(horizon, self.flight.plan.clone()),
         );
         self.last_prediction_request = Instant::now();
-        self.prediction_dirty = true;
+        self.prediction_dirty = false;
+        self.prediction_inflight = true;
+    }
+
+    /// Request only when something changed; the worker coalesces/overwrites,
+    /// so this can safely race an in-flight prediction (e.g. a plan edit).
+    pub fn maybe_request_prediction(&mut self) {
+        if self.prediction_dirty {
+            self.request_prediction();
+        }
     }
 
     pub fn poll_prediction(&mut self) {
@@ -167,18 +181,29 @@ impl GameState {
                 Ok(mut p) => {
                     p.generation = id;
                     self.prediction = Some(p);
-                    self.prediction_dirty = false;
+                    self.prediction_inflight = false;
                 }
-                Err(e) => self.status = format!("prediction: {e}"),
+                Err(e) => {
+                    self.prediction_inflight = false;
+                    self.status = format!("prediction: {e}");
+                }
             }
             break;
         }
     }
 
     /// Advance the simulation by real time * warp, clamping frame jumps.
+    ///
+    /// The integration itself is cheap, but at the highest warp rates one
+    /// frame's game-time can exceed a frame budget.  We therefore feed the
+    /// requested game time through a small backlog and spend at most ~6 ms of
+    /// CPU per frame; the warp then runs slower than requested instead of
+    /// hitching the renderer.  The backlog is dropped at an event/pause.
     pub fn advance(&mut self, real_dt: f64) {
         if self.dead || self.flight.paused {
             self.update_manual_thrust();
+            self.poll_prediction();
+            self.maybe_request_prediction();
             return;
         }
         let mut rate = self.warp_rate();
@@ -190,10 +215,34 @@ impl GameState {
         if self.flight.active_burn.is_some() {
             rate = 1.0;
         }
-        let dt = (real_dt.clamp(0.0, 0.1)) * rate;
-        if dt <= 0.0 {
+        let requested = (real_dt.clamp(0.0, 0.1)) * rate;
+        if requested <= 0.0 {
             return;
         }
+        self.sim_backlog = (self.sim_backlog + requested).min(1.0e6);
+        let start = Instant::now();
+        let budget = std::time::Duration::from_millis(6);
+        let mut chunks = 0;
+        while self.sim_backlog > 0.0 && chunks < 64 && start.elapsed() < budget {
+            let chunk = self.sim_backlog.min(50_000.0);
+            let before = self.sim.time();
+            self.advance_once(chunk);
+            let simulated = (self.sim.time() - before).max(0.0);
+            self.sim_backlog = (self.sim_backlog - simulated).max(0.0);
+            chunks += 1;
+            if self.dead || self.flight.paused {
+                self.sim_backlog = 0.0;
+                break;
+            }
+        }
+        self.poll_prediction();
+        self.maybe_request_prediction();
+        self.refresh_expiring_prediction();
+    }
+
+    /// One integration slice; never consumes wall-clock budget itself.
+    fn advance_once(&mut self, dt: f64) {
+        let was_burning = self.flight.active_burn.is_some();
         let mut target = self.sim.time() + dt;
         if let Some(wt) = self.flight.warp_target {
             if self.flight.active_burn.is_none() {
@@ -235,6 +284,10 @@ impl GameState {
                 self.flight.paused = true;
             }
         }
+        if was_burning && self.flight.active_burn.is_none() {
+            // The burn changed the state; re-anchor the long prediction.
+            self.prediction_dirty = true;
+        }
         self.update_manual_thrust();
         let st = self.sim.state();
         let p = st.pos;
@@ -249,10 +302,17 @@ impl GameState {
                 self.history.pop_front();
             }
         }
-        if !self.dead && self.last_prediction_request.elapsed().as_secs_f64() > 2.0 {
-            self.request_prediction();
+    }
+
+    fn refresh_expiring_prediction(&mut self) {
+        if self.prediction_inflight {
+            return;
         }
-        self.poll_prediction();
+        let Some(pred) = &self.prediction else { return };
+        let span = (pred.t_end - pred.t_start).max(600.0);
+        if pred.t_end - self.sim.time() < 0.1 * span {
+            self.prediction_dirty = true;
+        }
     }
 
     fn update_manual_thrust(&mut self) {
@@ -373,7 +433,11 @@ impl GameState {
                 true
             }
             principia_ui::Command::SetThrottle(t) => {
-                self.throttle = t.clamp(0.0, 1.0);
+                let next = t.clamp(0.0, 1.0);
+                if (next - self.throttle).abs() > 1e-9 {
+                    self.throttle = next;
+                    self.prediction_dirty = true;
+                }
                 true
             }
             principia_ui::Command::ToggleRcs => {
@@ -469,7 +533,10 @@ impl GameState {
             selected: self.flight.plan.selected,
             frame: self.frame.clone(),
             frames: self.frames.clone(),
-            prediction_ready: self.prediction.is_some() && !self.prediction_dirty,
+            prediction_ready: self
+                .prediction
+                .as_ref()
+                .is_some_and(|p| p.t_end > self.sim.time() + 1.0 && !self.prediction_inflight),
             prediction_horizon: horizon,
             impact,
             dead: self.dead,

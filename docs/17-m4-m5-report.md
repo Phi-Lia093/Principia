@@ -118,3 +118,12 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 - **M5.6 实时轨迹/预测管线**：[docs/22](22-realtime-trajectory-pipeline.md)（推翻旧 600 s 全量重算；C¹ Hermite + 屏幕自适应 + 异步单槽 + 缓存/裁剪 + 计划增量）。
 - **M5.7 A.S.S./飞行模型/玩法循环**：[docs/20](20-gameplay-loop.md)、[docs/21](21-ass-attitude-flight.md)（**瞬时推力矢量、无姿态动力学/navball** + 主引擎/RCS + 有限燃烧 + AUTO BURN + 盲点火）。
 - 研究依据：`docs/research/principia-pipeline-notes.md`、`docs/research/mechjeb-ass-notes.md`、`docs/research/old-attitude-notes.md`。
+## 11. M5.6 实时轨迹/预测管线（2026-12-12 实现）
+
+- **轨迹平滑**：renderer 对轨迹做 C¹ Catmull-Rom + 屏幕空间自适应细分（12 px 段长/0.35 px 弦高），再 1 px 抽稀；新增粗轨道（12 点/圈）回归测试。
+- **预测采样**：`sample_dt=0` 默认按中心体角速率约 12°/样本（LEO 实测最大 184.8 s，旧 600 s），显式 `sample_dt` 保留给测试。
+- **异步单槽 worker**：新请求覆盖待处理请求，结果只保留最新；不再排队陈旧预测。
+- **app**：去掉每 2 s 全量重算；旧预测复用/裁剪，整条过期仍保留旧曲线；预测将过期后台刷新；燃烧结束 re-anchor。
+- **warp 帧预算**：每帧 ≤6 ms、≤64 个 ≤50 000 s 积分片，剩余进入 backlog；最高 warp 300 帧约 85 fps（含启动/预测），T+≈259 d，无 >1 帧 hitch。
+- **截图**：`tests/golden/screenshots/m56_zoom.png`（2e7 m ECI）。
+- **剩余**：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO（docs/22 §13）。
