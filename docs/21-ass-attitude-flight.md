@@ -292,7 +292,7 @@ fn rcs_basis(state, frame) -> [V3; 3];
 
 **本轮仍缺（后续 M5.5/M6）**：
 
-- M5.5 其余 1:1 窗口：Main、独立 Flight plan 窗口（当前计划编辑在 HUD 右侧）、Orbit analysis、Frame selector 完整树/pin/focus、地图 marker 详情；
+- M5.5 剩余：OrbitAnalyser intervals/graphs/recurrence、marker caption/declutter、per-window 位置持久化、完整 DifferentialSlider；Main/Flight plan/Orbit/Frame 浮动窗口已实现；
 - A.S.S. `TARGET/ADVANCED` 模式只有 sim 支持，UI 尚未暴露；
 - A.S.S./RCS 模式、油门/方向不随存档保存（M6）；
 - AUTO BURN 的节流 taper 与中心时刻仍有 ~2 s 级偏差，未做 spool/质量流；

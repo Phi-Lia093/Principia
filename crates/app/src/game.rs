@@ -66,6 +66,7 @@ pub struct GameState {
     pub dead: bool,
     pub status: String,
     pub history_cap: usize,
+    pub prediction_horizon: f64,
     pub throttle: f64,
     pub engine_mode: EngineMode,
     pub ass_target: AssTarget,
@@ -114,6 +115,7 @@ impl GameState {
         } else {
             sim.view().default_frame.clone()
         };
+        let prediction_horizon = sim.view().prediction_horizon_s;
         let mut g = Self {
             sim,
             flight,
@@ -131,6 +133,7 @@ impl GameState {
             dead: false,
             status: String::new(),
             history_cap: HISTORY_CAP,
+            prediction_horizon,
             throttle: 0.0,
             engine_mode: EngineMode::Main,
             ass_target: AssTarget::Off,
@@ -187,7 +190,7 @@ impl GameState {
     }
 
     pub fn request_prediction(&mut self) {
-        let horizon = self.sim.view().prediction_horizon_s;
+        let horizon = self.prediction_horizon;
         if horizon <= 0.0 {
             return;
         }
@@ -695,6 +698,21 @@ impl GameState {
                 self.frame = frame.clone();
                 true
             }
+            principia_ui::Command::SetPredictionHorizon(h) => {
+                let h = h.clamp(3600.0, 365.0 * 86400.0);
+                if (h - self.prediction_horizon).abs() > 1e-9 {
+                    self.prediction_horizon = h;
+                    self.prediction_dirty = true;
+                }
+                true
+            }
+            principia_ui::Command::SetHistoryCap(n) => {
+                self.history_cap = (*n).clamp(64, 1_000_000);
+                while self.history.len() > self.history_cap {
+                    self.history.pop_front();
+                }
+                true
+            }
             principia_ui::Command::SetThrottle(t) => {
                 let next = t.clamp(0.0, 1.0);
                 if (next - self.throttle).abs() > 1e-9 {
@@ -750,6 +768,34 @@ impl GameState {
             } else {
                 (String::new(), flight::norm(st.vel), 0.0, 0.0, 0.0, 0.0, 0.0)
             };
+        let elements = if central >= 0 {
+            self.sim.orbit_elements(central)
+        } else {
+            None
+        };
+        let (semi_major, eccentricity, inclination, period, argp_deg, raan_deg) =
+            if let Some(el) = elements {
+                (
+                    el.a,
+                    el.e,
+                    el.inc.to_degrees(),
+                    el.period,
+                    if el.argp.is_finite() {
+                        el.argp.to_degrees()
+                    } else {
+                        0.0
+                    },
+                    if el.raan.is_finite() {
+                        el.raan.to_degrees()
+                    } else {
+                        0.0
+                    },
+                )
+            } else {
+                (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            };
+        let body_names: Vec<String> = self.sim.bodies().iter().map(|b| b.name.clone()).collect();
+
         let nodes: Vec<NodeView> = self
             .flight
             .plan
@@ -841,6 +887,15 @@ impl GameState {
             rcs: self.engine_mode == EngineMode::Rcs,
             track_ship: self.camera.track_ship,
             status: self.status.clone(),
+            semi_major,
+            eccentricity,
+            inclination,
+            period,
+            argp_deg,
+            raan_deg,
+            body_names,
+            history_cap: self.history_cap,
+            prediction_setting: self.prediction_horizon,
         };
     }
 }

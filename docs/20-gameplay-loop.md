@@ -281,4 +281,4 @@
 - 已可玩：A.S.S. 选推力方向（瞬时、点火中可切）、主引擎油门、RCS 六向平移、`Warp to node`、`Execute node`（AUTO BURN）、节点 dv_used/轨道变化、A.S.S. 浮动面板。
 - 默认键盘：R 切换 MAIN/RCS；Z/X 油门；1–7/0 A.S.S.；W/S/D/A/Shift/Ctrl RCS（当前坐标系；默认局部轨道系：W/S 顺行/逆行，D/A 法向/反法向，Shift/Ctrl 径向出/入）。
 - 燃烧以 1× 实时运行；`Warp to node` 目标是点火开始时刻；AUTO BURN 结束自动 re-anchor 预测。
-- 尚未完成：M5.5 其余真 Principia 窗口（Main/Orbit/独立 Flight plan/Frame 树等）、TARGET/ADVANCED A.S.S. UI、控制状态存档（M6）。
+- M5.5 核心窗口已接入：Main/Flight plan/A.S.S./Orbit analysis/Reference frame（可开合/拖动）；尚未完成：OrbitAnalyser intervals/graphs、marker caption/declutter、窗口位置持久化、TARGET/ADVANCED A.S.S. UI、控制状态存档（M6）。

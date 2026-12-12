@@ -407,7 +407,7 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 - **M5.5e（地图/HUD markers）**：轨迹角色样式；apsis/node/impact/approach markers + caption；maneuver trihedron + drag/pin/click；per-frame declutter；frame 指示/速度显示。
 - **M5.5f（排版/本地化/交互打磨）**：DifferentialSlider、NBSP/负号/角度/∞/em dash、per-body 名词、Fluent en/ru 全覆盖、窗口持久化截图回归。
 
-**实现状态（2026-12-12）**：A.S.S. 浮动面板/引擎模式/RCS/Execute node 已接入（M5.7）；Flight plan/Orbit/Frame/Main 仍是 M4 简化 HUD/单面板，M5.5 其余窗口待做。
+**实现状态（2026-12-12）**：浮动窗口体系已接入：Main、Flight plan、A.S.S.、Orbit analysis、Reference frame 均可开合/拖动；A.S.S./引擎/RCS/Execute node 已接入（M5.7）。仍待：OrbitAnalyser 的 intervals/graphs/recurrence、marker caption/declutter、per-window 位置持久化、完整 DifferentialSlider/排版。
 
 **退出**：所有窗口/控件/文案/单位/交互在验收清单与截图中对齐真 Principia；KSP 专属项有 §4.7 等价物；e2e（新建计划→编辑→warp→执行→分析→切帧→存档恢复）通过。
 

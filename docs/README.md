@@ -4,7 +4,7 @@
 > 依据：源码逐行阅读 + include/符号图 + 8 个 headless 测试实跑 + 自建基准（Windows 10 / MSYS2 UCRT64 / GCC 16.2）。**未修改任何源码**。
 
 > **当前方向（2026-12-09 起）**：项目已确认切换为**重置版 v2** —— **C11 物理内核 + Rust 外壳**、移除 SDL/ImGui/PRAAR、纯文本配置/存档（明文 zip）、winit+glutin+glow+egui、Fluent、只做单船。权威计划见 [12-reset-plan.md](12-reset-plan.md)，决策记录见 [13-decisions-log.md](13-decisions-log.md)。
-> **当前进度（2026-12-12）**：**M0–M5 已完成**；**M5.6 实时轨迹管线、M5.7 A.S.S./主引擎/RCS/节点执行核心已实现**；**M5.5 部分（A.S.S. 面板）**；下一步 **M5.5 其余窗口 / M6**。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)、[20 玩法](20-gameplay-loop.md)、[21 A.S.S.](21-ass-attitude-flight.md)、[22 实时管线](22-realtime-trajectory-pipeline.md)。
+> **当前进度（2026-12-12）**：**M0–M5 已完成**；**M5.6 实时轨迹管线、M5.7 A.S.S./主引擎/RCS/节点执行核心已实现**；**M5.5 核心窗口（Main/Flight plan/A.S.S./Orbit/Frame）已接入**；下一步 **M5.5 polish / M6**。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)、[20 玩法](20-gameplay-loop.md)、[21 A.S.S.](21-ass-attitude-flight.md)、[22 实时管线](22-realtime-trajectory-pipeline.md)。
 > `00–11` 是**旧实现的事实分析**（继续作为参考）；其中 `09` 的“渐进式改造”方向已被 `12` 取代。
 
 ---
@@ -83,7 +83,7 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步（M5.5 其余窗口 → M6）**：见 [13 决策日志](13-decisions-log.md) §4——M5.6/M5.7 核心已实现；下一步补 Main/Orbit/Frame/独立 Flight plan 窗口（[18](18-ui-hud-principia-parity.md)），再做存档/打包。
+1. **v2 下一步（M5.5 polish → M6）**：见 [13 决策日志](13-decisions-log.md) §4——M5.5 核心窗口已接入；下一步补 OrbitAnalyser graphs/marker 详情/窗口持久化（[18](18-ui-hud-principia-parity.md)），再做存档/打包。
 2. **M3 已完成**：winit/glutin/glow/egui 外壳、6 屏幕、设置/热键/语言、世界管理；真实 GL 截图基准 `tests/golden/screenshots/m3_*.png`。
 3. **M2 已完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask`、`sim` 装载；33/33 天体逐位一致。
 4. **M1 已完成**：C11 单船内核 + Rust FFI；黄金 6/6、能量 1.62e-4、同机性能与 v1 持平（[14](14-m1-report.md)）。

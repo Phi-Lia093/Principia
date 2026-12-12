@@ -342,16 +342,16 @@
   - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
 - **M5.6 实现（2026-12-12）**：屏幕空间自适应 Catmull-Rom 细分、12° 自适应预测采样、单槽 worker、旧预测复用/裁剪、4 ms warp 帧预算/backlog、CLI staging；全工作区测试/clippy 绿；详见 docs/22 §13。剩余：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO。
 - **M5.7 核心（2026-12-12）**：`sim::steering` + `Flight.auto_execute` + app 主引擎/RCS/AUTO BURN + A.S.S. 浮动面板 + Execute node + 控制测试；详见 docs/21 §9。
-- **M5.5 部分**：A.S.S./引擎/RCS/Execute 已接入；Main/Orbit/Frame/独立 Flight plan 窗口待做。
-- **未开始**：M5.5 其余窗口、M6、M7。
+- **M5.5 核心窗口（2026-12-12）**：Main/Flight plan/A.S.S./Orbit analysis/Frame 浮动窗口，节点编辑（T/N/B、burn time、duration/ignition）、history/prediction 设置、orbit elements；剩余 graphs/marker/持久化。
+- **未开始**：M5.5 剩余 polish、M6、M7。
 
 ## 4. 下一步（下个会话从这里开始）
 
-1. **M5.5 其余窗口（真 Principia 1:1）**：
-   - Main 窗口（history/prediction/target/frame/declutter）；
-   - 独立 Flight plan 窗口（现为 HUD 右侧内嵌）与 BurnEditor 的 frame/actuator/spherical/time-base；
-   - Orbit analysis（intervals/graphs/recurrence）与 Frame selector 树/pin/focus；
-   - 地图 marker caption/declutter/轨迹样式。
+1. **M5.5 polish**：
+   - OrbitAnalyser intervals/graphs/recurrence（当前为 live osculating elements 表）；
+   - 地图 marker caption/declutter/轨迹角色样式；
+   - 窗口位置/显隐持久化、DifferentialSlider/排版；
+   - A.S.S. TARGET/ADVANCED UI。
 2. **M5.7 polish**：
    - A.S.S. TARGET/ADVANCED UI；
    - 控制状态（模式/方向/油门/RCS）随存档保存（M6）；
@@ -375,4 +375,5 @@
 | 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |
 | 2026-12-12 | **玩法/管线设计**：clone MechJeb2 `2863190`；分析真 Principia 预测管线、MechJeb A.S.S./姿态/节点执行、旧游戏姿态；新增 docs/20 玩法循环、docs/21 A.S.S./飞行模型、docs/22 实时轨迹管线；计划插入 M5.7；D028–D030。 |
 | 2026-12-12 | **M5.6 核心实现**：屏幕空间自适应 Catmull-Rom 轨迹、12° 自适应预测采样、单槽预测 worker、旧预测复用/裁剪、4 ms warp 帧预算；新增 CLI staging；全工作区测试/clippy 绿；剩余项见 docs/22 §13。 |
-| 2026-12-12 | **M5.7 核心实现**：A.S.S. 推力矢量（瞬时切换）、主引擎/RCS 互斥、六向平移、AUTO BURN、Warp/Execute node、A.S.S. 浮动面板；测试/clippy 绿；M5.5 部分完成。 |
+| 2026-12-12 | **M5.7 核心实现**：A.S.S. 推力矢量（瞬时切换）、主引擎/RCS 互斥、六向平移、AUTO BURN、Warp/Execute node、A.S.S. 浮动面板；测试/clippy 绿。 |
+| 2026-12-12 | **M5.5 核心窗口**：Main/Flight plan/A.S.S./Orbit analysis/Reference frame 浮动窗口，节点编辑/预测设置/轨道元素；剩余 graphs/marker/持久化。 |

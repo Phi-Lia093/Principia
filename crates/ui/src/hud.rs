@@ -43,164 +43,92 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
                     }
                 });
         }
+        ui.separator();
+        for (flag, key) in [
+            (&mut model.windows.main, "m55_main"),
+            (&mut model.windows.flight_plan, "m55_flight_plan"),
+            (&mut model.windows.ass, "m57_ass"),
+            (&mut model.windows.orbit, "m55_orbit"),
+            (&mut model.windows.frame, "m55_frame"),
+        ] {
+            if ui.selectable_label(*flag, i18n.text(key)).clicked() {
+                *flag = !*flag;
+            }
+        }
         if h.dead {
             ui.separator();
             ui.colored_label(egui::Color32::RED, i18n.text("m4_dead"));
         }
     });
     ui.separator();
-    ui.columns(2, |cols| {
-        let ui = &mut cols[0];
-        Grid::new("telemetry")
-            .num_columns(2)
-            .spacing([16.0, 4.0])
-            .show(ui, |ui| {
-                ui.label(i18n.text("m4_central"));
-                ui.label(&h.central_name);
-                ui.end_row();
-                ui.label(i18n.text("m4_speed"));
-                ui.label(format!("{:.1} {}", h.speed, i18n.text("m4_mps")));
-                ui.end_row();
-                ui.label(i18n.text("m4_altitude"));
-                ui.label(format!("{:.1} {}", h.altitude / 1000.0, i18n.text("m4_km")));
-                ui.end_row();
-                ui.label(i18n.text("m4_skin_temp"));
-                ui.label(format!("{:.1} K", h.skin_temp));
-                ui.end_row();
-                ui.label(i18n.text("m4_dv_used"));
-                ui.label(format!("{:.1} {}", h.dv_used, i18n.text("m4_mps")));
-                ui.end_row();
-                ui.label(i18n.text("m4_apoapsis"));
-                ui.label(format!(
-                    "{:.1} {}",
-                    h.ap_radius / 1000.0,
-                    i18n.text("m4_km")
-                ));
-                ui.end_row();
-                ui.label(i18n.text("m4_periapsis"));
-                ui.label(format!(
-                    "{:.1} {}",
-                    h.pe_radius / 1000.0,
-                    i18n.text("m4_km")
-                ));
-                ui.end_row();
-                ui.label(i18n.text("m4_an"));
-                ui.label(format!("{:.1}°", h.an_deg));
-                ui.end_row();
-                ui.label(i18n.text("m4_dn"));
-                ui.label(format!("{:.1}°", h.dn_deg));
-                ui.end_row();
-                ui.label(i18n.text("m4_prediction"));
-                ui.label(format!(
-                    "{} {}",
-                    if h.prediction_ready {
-                        i18n.text("m4_pred_ready")
-                    } else {
-                        i18n.text("m4_pred_waiting")
-                    },
-                    if h.prediction_horizon > 0.0 {
-                        format!("({})", format_clock(h.prediction_horizon))
-                    } else {
-                        String::new()
-                    }
-                ));
-                ui.end_row();
-                if let Some(impact) = &h.impact {
-                    ui.label(i18n.text("m4_impact"));
-                    ui.label(impact);
-                    ui.end_row();
+    Grid::new("telemetry")
+        .num_columns(2)
+        .spacing([16.0, 4.0])
+        .show(ui, |ui| {
+            ui.label(i18n.text("m4_central"));
+            ui.label(&h.central_name);
+            ui.end_row();
+            ui.label(i18n.text("m4_speed"));
+            ui.label(format!("{:.1} {}", h.speed, i18n.text("m4_mps")));
+            ui.end_row();
+            ui.label(i18n.text("m4_altitude"));
+            ui.label(format!("{:.1} {}", h.altitude / 1000.0, i18n.text("m4_km")));
+            ui.end_row();
+            ui.label(i18n.text("m4_skin_temp"));
+            ui.label(format!("{:.1} K", h.skin_temp));
+            ui.end_row();
+            ui.label(i18n.text("m4_dv_used"));
+            ui.label(format!("{:.1} {}", h.dv_used, i18n.text("m4_mps")));
+            ui.end_row();
+            ui.label(i18n.text("m4_apoapsis"));
+            ui.label(format!(
+                "{:.1} {}",
+                h.ap_radius / 1000.0,
+                i18n.text("m4_km")
+            ));
+            ui.end_row();
+            ui.label(i18n.text("m4_periapsis"));
+            ui.label(format!(
+                "{:.1} {}",
+                h.pe_radius / 1000.0,
+                i18n.text("m4_km")
+            ));
+            ui.end_row();
+            ui.label(i18n.text("m4_an"));
+            ui.label(format!("{:.1}°", h.an_deg));
+            ui.end_row();
+            ui.label(i18n.text("m4_dn"));
+            ui.label(format!("{:.1}°", h.dn_deg));
+            ui.end_row();
+            ui.label(i18n.text("m4_prediction"));
+            ui.label(format!(
+                "{} {}",
+                if h.prediction_ready {
+                    i18n.text("m4_pred_ready")
+                } else {
+                    i18n.text("m4_pred_waiting")
+                },
+                if h.prediction_horizon > 0.0 {
+                    format!("({})", format_clock(h.prediction_horizon))
+                } else {
+                    String::new()
                 }
-            });
-        let ui = &mut cols[1];
-        ui.heading(i18n.text("m4_plan"));
-        if h.nodes.is_empty() {
-            ui.label(i18n.text("m4_no_nodes"));
-        } else {
-            ScrollArea::vertical()
-                .id_salt("nodes")
-                .max_height(140.0)
-                .show(ui, |ui| {
-                    for (i, node) in h.nodes.iter().enumerate() {
-                        let label = format!(
-                            "T+{}  Δv {:.1} {}{}",
-                            format_clock(node.burn_time),
-                            vector_mag(node.dv_tnb),
-                            i18n.text("m4_mps"),
-                            if node.executed { "  ✓" } else { "" }
-                        );
-                        if ui.selectable_label(h.selected == Some(i), label).clicked() {
-                            cmds.push(Command::SelectNode(i));
-                        }
-                    }
-                });
-        }
-        ui.horizontal(|ui| {
-            if ui.button(i18n.text("m4_add_node")).clicked() {
-                cmds.push(Command::AddNode);
-            }
-            if let Some(sel) = h.selected {
-                if ui.button(i18n.text("m4_delete_node")).clicked() {
-                    cmds.push(Command::RemoveNode(sel));
-                }
-                if ui.button(i18n.text("m4_warp_to_node")).clicked() {
-                    cmds.push(Command::WarpToNext);
-                }
-                if ui.button(i18n.text("m57_execute")).clicked() {
-                    cmds.push(Command::ExecuteNode);
-                }
+            ));
+            ui.end_row();
+            if let Some(impact) = &h.impact {
+                ui.label(i18n.text("m4_impact"));
+                ui.label(impact);
+                ui.end_row();
             }
         });
-        if let Some(sel) = h.selected {
-            if let Some(node) = h.nodes.get(sel) {
-                ui.separator();
-                ui.label(format!(
-                    "{}: T+{}",
-                    i18n.text("m4_burn_time"),
-                    format_clock(node.burn_time)
-                ));
-                let mut burn_time = node.burn_time;
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut burn_time)
-                            .speed(60.0)
-                            .range(0.0..=1.0e10),
-                    )
-                    .changed()
-                {
-                    cmds.push(Command::SetNodeTime {
-                        index: sel,
-                        burn_time,
-                    });
-                }
-                ui.label(i18n.text("m4_dv_tnb"));
-                let mut dv = node.dv_tnb;
-                let mut changed = false;
-                for (axis, name) in [(0usize, "m4_t"), (1, "m4_n"), (2, "m4_b")] {
-                    ui.horizontal(|ui| {
-                        ui.label(i18n.text(name));
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut dv[axis])
-                                    .speed(1.0)
-                                    .range(-10000.0..=10000.0)
-                                    .fixed_decimals(1),
-                            )
-                            .changed()
-                        {
-                            changed = true;
-                        }
-                    });
-                }
-                if changed {
-                    cmds.push(Command::SetNodeDv {
-                        index: sel,
-                        dv_tnb: dv,
-                    });
-                }
-            }
-        }
-    });
-    draw_ass_window(ui.ctx(), &h, i18n, cmds);
+
+    let ctx = ui.ctx().clone();
+    draw_main_window(&ctx, &h, &mut model.windows, i18n, cmds);
+    draw_flight_plan_window(&ctx, &h, &mut model.windows, i18n, cmds);
+    draw_ass_window(&ctx, &h, &mut model.windows, i18n, cmds);
+    draw_orbit_window(&ctx, &h, &mut model.windows, i18n, cmds);
+    draw_frame_window(&ctx, &h, &mut model.windows, i18n, cmds);
+
     ui.separator();
     ui.horizontal(|ui| {
         if ui.button(i18n.text("m4_back_title")).clicked() {
@@ -213,19 +141,312 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
     });
 }
 
-/// Floating A.S.S. panel.  No navball: this window is the complete thrust
-/// direction UI (M5.7/MechJeb-style target grid).
+fn draw_main_window(
+    ctx: &egui::Context,
+    h: &crate::model::GameHud,
+    windows: &mut crate::model::GameWindows,
+    i18n: &I18n,
+    cmds: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n.text("m55_main"))
+        .id(egui::Id::new("main_window"))
+        .default_pos(egui::pos2(200.0, 300.0))
+        .default_width(340.0)
+        .resizable(true)
+        .open(&mut windows.main)
+        .show(ctx, |ui| {
+            ui.label("Principia v2 · M5.5");
+            ui.separator();
+            ui.label(i18n.text("m55_history_cap"));
+            let mut cap = h.history_cap as u32;
+            if ui
+                .add(
+                    egui::DragValue::new(&mut cap)
+                        .speed(128.0)
+                        .range(64..=1_000_000),
+                )
+                .changed()
+            {
+                cmds.push(Command::SetHistoryCap(cap as usize));
+            }
+            ui.label(format!(
+                "{}: {}",
+                i18n.text("m55_history_points"),
+                h.history_cap
+            ));
+            ui.separator();
+            ui.label(i18n.text("m55_prediction"));
+            let mut horizon_days = h.prediction_setting / 86400.0;
+            if ui
+                .add(
+                    egui::Slider::new(&mut horizon_days, 0.25..=90.0)
+                        .suffix(" d")
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                cmds.push(Command::SetPredictionHorizon(horizon_days * 86400.0));
+            }
+            ui.separator();
+            ui.label(i18n.text("m55_frame"));
+            for f in &h.frames {
+                if ui.selectable_label(f == &h.frame, f).clicked() {
+                    cmds.push(Command::SetFrame(f.clone()));
+                }
+            }
+            ui.separator();
+            ui.label(format!(
+                "{}: {}",
+                i18n.text("m57_target"),
+                h.ass_target.label(i18n)
+            ));
+        });
+}
+
+fn draw_flight_plan_window(
+    ctx: &egui::Context,
+    h: &crate::model::GameHud,
+    windows: &mut crate::model::GameWindows,
+    i18n: &I18n,
+    cmds: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n.text("m55_flight_plan"))
+        .id(egui::Id::new("flight_plan_window"))
+        .default_pos(egui::pos2(430.0, 80.0))
+        .default_width(450.0)
+        .resizable(true)
+        .open(&mut windows.flight_plan)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button(i18n.text("m4_add_node")).clicked() {
+                    cmds.push(Command::AddNode);
+                }
+                if let Some(sel) = h.selected {
+                    if ui.button(i18n.text("m4_delete_node")).clicked() {
+                        cmds.push(Command::RemoveNode(sel));
+                    }
+                    if ui.button(i18n.text("m4_warp_to_node")).clicked() {
+                        cmds.push(Command::WarpToNext);
+                    }
+                    if ui.button(i18n.text("m57_execute")).clicked() {
+                        cmds.push(Command::ExecuteNode);
+                    }
+                    if ui.button(i18n.text("m57_node")).clicked() {
+                        cmds.push(Command::SetAssTarget(crate::model::AssTargetView::Node));
+                    }
+                }
+            });
+            ui.separator();
+            if h.nodes.is_empty() {
+                ui.label(i18n.text("m4_no_nodes"));
+            } else {
+                ScrollArea::vertical()
+                    .id_salt("nodes_window")
+                    .max_height(140.0)
+                    .show(ui, |ui| {
+                        for (i, node) in h.nodes.iter().enumerate() {
+                            let label = format!(
+                                "T+{}  Δv {:.1} {}{}",
+                                format_clock(node.burn_time),
+                                vector_mag(node.dv_tnb),
+                                i18n.text("m4_mps"),
+                                if node.executed { "  ✓" } else { "" }
+                            );
+                            if ui.selectable_label(h.selected == Some(i), label).clicked() {
+                                cmds.push(Command::SelectNode(i));
+                            }
+                        }
+                    });
+                if let Some(last) = h.nodes.last() {
+                    ui.label(format!(
+                        "{}: T+{}",
+                        i18n.text("m55_plan_length"),
+                        format_clock((last.burn_time - h.time).max(0.0))
+                    ));
+                }
+            }
+            if let Some(sel) = h.selected {
+                if let Some(node) = h.nodes.get(sel) {
+                    ui.separator();
+                    ui.label(format!(
+                        "{}: T+{}",
+                        i18n.text("m4_burn_time"),
+                        format_clock(node.burn_time)
+                    ));
+                    let mut burn_time = node.burn_time;
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut burn_time)
+                                .speed(60.0)
+                                .range(0.0..=1.0e10),
+                        )
+                        .changed()
+                    {
+                        cmds.push(Command::SetNodeTime {
+                            index: sel,
+                            burn_time,
+                        });
+                    }
+                    let dv_mag = vector_mag(node.dv_tnb);
+                    let duration = if h.engine_accel > 0.0 {
+                        dv_mag / h.engine_accel
+                    } else {
+                        0.0
+                    };
+                    ui.label(format!(
+                        "{}: {:.1} s   {}: T+{}",
+                        i18n.text("m55_burn_duration"),
+                        duration,
+                        i18n.text("m55_ignition"),
+                        format_clock((node.burn_time - duration / 2.0).max(0.0))
+                    ));
+                    ui.label(i18n.text("m4_dv_tnb"));
+                    let mut dv = node.dv_tnb;
+                    let mut changed = false;
+                    for (axis, name) in [(0usize, "m4_t"), (1, "m4_n"), (2, "m4_b")] {
+                        ui.horizontal(|ui| {
+                            ui.label(i18n.text(name));
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut dv[axis])
+                                        .speed(1.0)
+                                        .range(-10000.0..=10000.0)
+                                        .fixed_decimals(1),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                        });
+                    }
+                    if changed {
+                        cmds.push(Command::SetNodeDv {
+                            index: sel,
+                            dv_tnb: dv,
+                        });
+                    }
+                }
+            }
+        });
+}
+
+fn draw_orbit_window(
+    ctx: &egui::Context,
+    h: &crate::model::GameHud,
+    windows: &mut crate::model::GameWindows,
+    i18n: &I18n,
+    _cmds: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n.text("m55_orbit_analysis"))
+        .id(egui::Id::new("orbit_window"))
+        .default_pos(egui::pos2(880.0, 80.0))
+        .default_width(330.0)
+        .resizable(true)
+        .open(&mut windows.orbit)
+        .show(ctx, |ui| {
+            ui.label(format!("{}: {}", i18n.text("m4_central"), h.central_name));
+            Grid::new("orbit_elements")
+                .num_columns(2)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label(i18n.text("m55_semimajor"));
+                    ui.label(format!("{:.1} km", h.semi_major / 1000.0));
+                    ui.end_row();
+                    ui.label(i18n.text("m55_ecc"));
+                    ui.label(format!("{:.5}", h.eccentricity));
+                    ui.end_row();
+                    ui.label(i18n.text("m55_inc"));
+                    ui.label(format!("{:.3}°", h.inclination));
+                    ui.end_row();
+                    ui.label(i18n.text("m55_raan"));
+                    ui.label(format!("{:.3}°", h.raan_deg));
+                    ui.end_row();
+                    ui.label(i18n.text("m55_argp"));
+                    ui.label(format!("{:.3}°", h.argp_deg));
+                    ui.end_row();
+                    ui.label(i18n.text("m55_period"));
+                    ui.label(format_clock(h.period));
+                    ui.end_row();
+                    ui.label(i18n.text("m4_apoapsis"));
+                    ui.label(format!("{:.1} km", h.ap_radius / 1000.0));
+                    ui.end_row();
+                    ui.label(i18n.text("m4_periapsis"));
+                    ui.label(format!("{:.1} km", h.pe_radius / 1000.0));
+                    ui.end_row();
+                    ui.label(i18n.text("m4_an"));
+                    ui.label(format!("{:.1}°", h.an_deg));
+                    ui.end_row();
+                    ui.label(i18n.text("m4_dn"));
+                    ui.label(format!("{:.1}°", h.dn_deg));
+                    ui.end_row();
+                });
+            ui.separator();
+            ui.label(i18n.text("m55_live_note"));
+        });
+}
+
+fn frame_description(frame: &str) -> &'static str {
+    match frame {
+        "HCI" => "Heliocentric inertial (ICRF-like); the root frame.",
+        "ECI" => "Earth-centred inertial; equator horizontal.",
+        "ECEF" => "Earth-centred Earth-fixed; rotates with Earth.",
+        "MCI" => "Moon-centred inertial.",
+        "MEO" => "Moon–Earth orbit frame; rotates with the Moon's orbit.",
+        "SEL1" => "Sun–Earth L1 rotating frame.",
+        "SEL2" => "Sun–Earth L2 rotating frame.",
+        "SEL3" => "Sun–Earth L3 rotating frame.",
+        "SEL4" => "Sun–Earth L4 co-rotating frame.",
+        "SEL5" => "Sun–Earth L5 co-rotating frame.",
+        _ => "Reference frame.",
+    }
+}
+
+fn draw_frame_window(
+    ctx: &egui::Context,
+    h: &crate::model::GameHud,
+    windows: &mut crate::model::GameWindows,
+    i18n: &I18n,
+    cmds: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n.text("m55_frame"))
+        .id(egui::Id::new("frame_window"))
+        .default_pos(egui::pos2(880.0, 420.0))
+        .default_width(330.0)
+        .resizable(true)
+        .open(&mut windows.frame)
+        .show(ctx, |ui| {
+            for f in &h.frames {
+                if ui.selectable_label(f == &h.frame, f).clicked() {
+                    cmds.push(Command::SetFrame(f.clone()));
+                }
+            }
+            ui.separator();
+            ui.label(frame_description(&h.frame));
+            ui.separator();
+            let mut display = h.rcs_frame_display;
+            if ui
+                .checkbox(&mut display, i18n.text("m57_rcs_frame"))
+                .clicked()
+            {
+                cmds.push(Command::SetRcsFrameDisplay(display));
+            }
+            ui.label(format!("RCS frame: {}", h.rcs_frame_name));
+        });
+}
+
 fn draw_ass_window(
     ctx: &egui::Context,
     h: &crate::model::GameHud,
+    windows: &mut crate::model::GameWindows,
     i18n: &I18n,
     cmds: &mut Vec<Command>,
 ) {
     egui::Window::new(i18n.text("m57_ass"))
         .id(egui::Id::new("ass_window"))
-        .default_pos(egui::pos2(24.0, 540.0))
+        .default_pos(egui::pos2(16.0, 420.0))
         .default_width(300.0)
         .resizable(true)
+        .open(&mut windows.ass)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let main = h.engine_mode == crate::model::EngineModeView::Main;

@@ -17,8 +17,8 @@ mod model;
 
 pub use draw::draw;
 pub use model::{
-    AssTargetView, Command, EngineModeView, GameHud, NodeView, RebindSlot, RebindTarget,
-    ScenarioInfo, Screen, UiModel, WorldEntry, WorldInfo,
+    AssTargetView, Command, EngineModeView, GameHud, GameWindows, NodeView, RebindSlot,
+    RebindTarget, ScenarioInfo, Screen, UiModel, WorldEntry, WorldInfo,
 };
 
 /// Every UI string key used by this crate; checked by tests against en-US.ftl.
@@ -129,6 +129,26 @@ pub const UI_KEYS: &[&str] = &[
     "m57_rcs_axes",
     "m57_rcs_frame",
     "m57_no_direction",
+    "m55_main",
+    "m55_flight_plan",
+    "m55_orbit",
+    "m55_frame",
+    "m55_prediction",
+    "m55_horizon",
+    "m55_history_cap",
+    "m55_history_points",
+    "m55_orbit_analysis",
+    "m55_semimajor",
+    "m55_ecc",
+    "m55_inc",
+    "m55_period",
+    "m55_argp",
+    "m55_raan",
+    "m55_live_note",
+    "m55_burn_duration",
+    "m55_ignition",
+    "m55_plan_length",
+    "m55_no_target",
 ];
 
 pub const CRATE: &str = "principia-ui";

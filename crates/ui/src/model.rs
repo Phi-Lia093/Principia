@@ -55,6 +55,8 @@ pub enum Command {
     SetRcsAxis { axis: usize, pressed: bool },
     SetRcsFrameDisplay(bool),
     ExecuteNode,
+    SetPredictionHorizon(f64),
+    SetHistoryCap(usize),
     ToggleTrackShip,
     BackToTitle,
 }
@@ -140,6 +142,36 @@ pub struct GameHud {
     pub rcs: bool,
     pub track_ship: bool,
     pub status: String,
+    pub semi_major: f64,
+    pub eccentricity: f64,
+    pub inclination: f64,
+    pub period: f64,
+    pub argp_deg: f64,
+    pub raan_deg: f64,
+    pub body_names: Vec<String>,
+    pub history_cap: usize,
+    pub prediction_setting: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct GameWindows {
+    pub main: bool,
+    pub flight_plan: bool,
+    pub ass: bool,
+    pub orbit: bool,
+    pub frame: bool,
+}
+
+impl Default for GameWindows {
+    fn default() -> Self {
+        Self {
+            main: false,
+            flight_plan: true,
+            ass: true,
+            orbit: false,
+            frame: false,
+        }
+    }
 }
 
 impl Default for GameHud {
@@ -181,6 +213,15 @@ impl Default for GameHud {
             rcs: false,
             track_ship: false,
             status: String::new(),
+            semi_major: 0.0,
+            eccentricity: 0.0,
+            inclination: 0.0,
+            period: 0.0,
+            argp_deg: 0.0,
+            raan_deg: 0.0,
+            body_names: Vec::new(),
+            history_cap: 0,
+            prediction_setting: 0.0,
         }
     }
 }
@@ -227,6 +268,7 @@ pub struct UiModel {
     pub status: Option<StatusMessage>,
     pub world_info: Option<WorldInfo>,
     pub game: GameHud,
+    pub windows: GameWindows,
     saves_dir: PathBuf,
 }
 
@@ -246,6 +288,7 @@ impl UiModel {
             status: None,
             world_info: None,
             game: GameHud::default(),
+            windows: GameWindows::default(),
             saves_dir,
         }
     }
@@ -426,6 +469,7 @@ impl UiModel {
     pub fn set_in_game(&mut self, info: WorldInfo) {
         self.world_info = Some(info);
         self.game = GameHud::default();
+        self.windows = GameWindows::default();
         self.screen = Screen::InGame;
     }
 

@@ -667,7 +667,7 @@ double    pc_sim_time(const pc_sim *s);
 | M3 窗口/UI | ✅ 完成 2026-12-11 | winit/glutin/glow/egui 外壳 + 6 屏幕 + 设置/热键/语言 + 世界管理；真实 GL 截图基准 |
 | M4 渲染/HUD | ✅ 完成 2026-12-11 | astro 参考系（frames 16 行 exact）、glow 渲染器、HUD、真实 GL 截图；~168 fps |
 | M5 飞行/预测 | ✅ 完成 2026-12-11 | 计划节点/居中燃烧/warp-to/预测 worker/HUD；预测↔live ≤515 m；M1 黄金仍通过 |
-| M5.5 UI/HUD 1:1 | ◐ 部分实现 2026-12-12 | A.S.S. 面板/引擎/RCS/Execute node 已接入；Main/Orbit/Frame/独立 Flight plan 窗口待做 |
+| M5.5 UI/HUD 1:1 | ◐ 核心窗口完成 2026-12-12 | Main/Flight plan/A.S.S./Orbit analysis/Frame 浮动窗口；剩余 graphs/marker 详情/持久化 |
 | M5.6 实时轨迹管线 | ◐ **核心完成 2026-12-12** | 屏幕自适应 Catmull-Rom、12° 采样、单槽 worker、4 ms warp 预算；剩余见 docs/22 §13 |
 | M5.7 A.S.S./玩法 | ◐ 核心完成 2026-12-12 | A.S.S. 推力矢量、主引擎/RCS、AUTO BURN、Execute node、A.S.S. 面板；剩余见 docs/21 §9 |
 | M6 存档/打包 | ☐ | |

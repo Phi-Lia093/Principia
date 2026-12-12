@@ -136,3 +136,13 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 - 测试：`sim` steering 3 个；app 手动 A.S.S./RCS、AUTO BURN 测试；全工作区测试/clippy 绿。
 - 截图：`m4_ingame.png`、`m5_burn.png`、`m57_burn.png`。
 - 剩余：M5.5 其余窗口、A.S.S. TARGET/ADVANCED UI、控制状态存档（M6）、AUTO BURN 精度/有限燃料。
+## 13. M5.5 核心窗口（2026-12-12 实现）
+
+- 浮动窗口体系：Main / Flight plan / A.S.S. / Orbit analysis / Reference frame；顶部按钮开合，窗口可拖动/缩放/关闭；`--windows LIST` staging 便于截图。
+- Main：history 点数、prediction horizon、frame、A.S.S. 目标摘要。
+- Flight plan：节点列表、Add/Delete/Warp/Execute/A.S.S. NODE、节点时间、Δv T/N/B、燃烧时长/点火时刻、plan length。
+- Orbit analysis：a/e/i/RAAN/argp/period/Ap/Pe/AN/DN 的 live osculating 表（intervals/graphs 后续）。
+- Reference frame：HCI/ECI/ECEF/MCI/MEO/SEL1–5 选择 + RCS frame 选项/描述。
+- A.S.S.：M5.7 面板保留。
+- 截图：`m4_ingame.png`、`m5_burn.png`、`m57_burn.png`、`m55_orbit.png`。
+- 剩余：OrbitAnalyser graphs/recurrence、marker caption/declutter、窗口位置持久化、DifferentialSlider、TARGET/ADVANCED UI。

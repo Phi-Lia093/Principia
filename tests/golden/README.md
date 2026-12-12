@@ -37,6 +37,7 @@ screenshots/m4_ingame.png      v2 M4/M5 in-game baseline (3D + HUD + plan node, 
 screenshots/m5_burn.png        v2 M5 post-burn state (dv_used=100, raised orbit)
 screenshots/m56_zoom.png       v2 M5.6 smooth trail at 2e7 m (ECI, 90 d prediction)
 screenshots/m57_burn.png      v2 M5.7 A.S.S./AUTO BURN completed node (100 m/s)
+screenshots/m55_orbit.png     v2 M5.5 floating Flight plan/A.S.S./Orbit windows
 ```
 
 ### v2 M3 UI baseline (2026-12-11)

@@ -40,6 +40,7 @@ pub struct Args {
     pub demo_warp: bool,
     pub camera_dist: Option<f64>,
     pub warp_index: Option<usize>,
+    pub windows: Option<String>,
 }
 
 impl Default for Args {
@@ -56,6 +57,7 @@ impl Default for Args {
             demo_warp: false,
             camera_dist: None,
             warp_index: None,
+            windows: None,
         }
     }
 }
@@ -70,6 +72,7 @@ fn usage() {
     println!("  --language CODE      override UI language for this run (staging)");
     println!("  --camera-dist M      staging: set orbit camera distance in metres");
     println!("  --warp-index N       staging: start at warp-rate index N");
+    println!("  --windows LIST       staging: open main,flight_plan,ass,orbit,frame");
     println!("  --help");
     println!("  --help");
 }
@@ -95,6 +98,7 @@ pub fn parse_args() -> Result<Option<Args>, Box<dyn Error>> {
             "--demo-node" => args.demo_node = true,
             "--frame" => args.frame = Some(it.next().ok_or("--frame needs a value")?),
             "--demo-warp" => args.demo_warp = true,
+            "--windows" => args.windows = Some(it.next().ok_or("--windows needs a value")?),
             "--warp-index" => {
                 args.warp_index = Some(
                     it.next()
@@ -170,6 +174,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     app.apply_demo_warp(args.demo_warp);
     app.apply_camera_dist(args.camera_dist);
     app.apply_warp_index(args.warp_index);
+    app.apply_windows(args.windows.as_deref());
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -313,6 +318,28 @@ impl App {
             game.camera.dist = dist.clamp(1.0e4, 1.0e16);
             game.update_hud(&mut self.model);
         }
+    }
+
+    fn apply_windows(&mut self, spec: Option<&str>) {
+        let Some(spec) = spec else { return };
+        let mut w = principia_ui::GameWindows {
+            main: false,
+            flight_plan: false,
+            ass: false,
+            orbit: false,
+            frame: false,
+        };
+        for part in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            match part {
+                "main" => w.main = true,
+                "flight_plan" | "plan" => w.flight_plan = true,
+                "ass" => w.ass = true,
+                "orbit" => w.orbit = true,
+                "frame" => w.frame = true,
+                _ => {}
+            }
+        }
+        self.model.windows = w;
     }
 
     fn apply_warp_index(&mut self, index: Option<usize>) {
@@ -489,6 +516,8 @@ impl App {
             | Command::WarpToNext
             | Command::SetFrame(_)
             | Command::SetThrottle(_)
+            | Command::SetPredictionHorizon(_)
+            | Command::SetHistoryCap(_)
             | Command::ToggleEngineMode
             | Command::SetAssTarget(_)
             | Command::SetRcsAxis { .. }
