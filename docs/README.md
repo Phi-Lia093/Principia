@@ -45,7 +45,7 @@
 | 18 | [游戏内 UI/HUD 真 Principia 对照](18-ui-hud-principia-parity.md) | 9 窗口/控件/文案/单位/交互、旧 vs 真 vs v2 差距、v2 1:1 目标与 M5.5 子阶段 | UI 设计依据 |
 | 19 | [轨道/预测线平滑（早期分析）](19-trail-smoothness.md) | 长直线/折角根因、自适应 Hermite 方案、验收阈值；由 22 扩展 | 渲染分析 |
 | 20 | [游戏玩法循环与 HUD](20-gameplay-loop.md) | PLAN→WARP→ALIGN→BURN→CUTOFF、节点编辑、盲点火、控制/时间规则、HUD 布局 | 玩法设计 |
-| 21 | [A.S.S./姿态/点火设计](21-ass-attitude-flight.md) | MechJeb/旧游戏对照、A.S.S. 面板/目标公式、姿态级联、有限燃烧、AUTO BURN、测试 | 飞行设计 |
+| 21 | [A.S.S./推力/点火设计](21-ass-attitude-flight.md) | MechJeb/旧项目对照、A.S.S. 面板/目标公式、瞬时推力矢量、主引擎/RCS、有限燃烧、AUTO BURN、测试（无姿态/navball） | 飞行设计 |
 | 22 | [实时轨迹/预测管线](22-realtime-trajectory-pipeline.md) | C¹ Hermite + 屏幕空间重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火 | 渲染/架构 |
 
 ### 推荐阅读路径

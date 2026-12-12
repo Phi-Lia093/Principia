@@ -1,17 +1,19 @@
 # 20 · 游戏玩法循环与 HUD/UI 交互设计
 
-> 日期：2026-12-12。目标：把 v2 从"能看/能点节点"变成**可玩**的纯轨道力学游戏。权威参考：真 Principia（飞行计划/预测/参考系）+ MechJeb（Smart A.S.S./节点执行/时间加速）+ 旧游戏（已有操作手感）。具体算法见 [21 A.S.S./飞行模型](21-ass-attitude-flight.md) 与 [22 实时轨迹管线](22-realtime-trajectory-pipeline.md)；窗口 1:1 见 [18](18-ui-hud-principia-parity.md)。
+> 日期：2026-12-12（按用户最终约束修订）。目标：把 v2 从"能看/能点节点"变成**可玩**的纯轨道力学游戏。权威参考：真 Principia（飞行计划/预测/参考系）+ 旧项目（A.S.S./主引擎/RCS 手感）+ MechJeb（A.S.S. 面板交互）。具体实现见 [21 A.S.S./推力/主引擎/RCS](21-ass-attitude-flight.md) 与 [22 实时轨迹管线](22-realtime-trajectory-pipeline.md)；窗口 1:1 见 [18](18-ui-hud-principia-parity.md)。
 
 ---
 
 ## 1. 核心体验
 
-> 玩家是一艘单船的飞行员/任务规划师：在真实星历与高精度摄动下，**规划一次机动 → 时间加速到点火窗口 → 用 A.S.S. 把船对准加速方向 → 实时点火/节流/关机 → 观察真实轨道变化 → 继续规划**。
+> 玩家是一艘单船的飞行员/任务规划师：在真实星历与高精度摄动下，**规划一次机动 → 时间加速到点火窗口 → 在 A.S.S. 里选择推力方向 → 实时点火/节流/关机 → 观察真实轨道变化 → 继续规划**。
 
-- 没有地面发射段（v2 起点 LEO，D024）；没有大气飞行/着陆（可选后续）。
-- 核心资源是**时间、Δv、姿态/推力方向**；燃料在 v2.0 简化为无限（与旧游戏一致，见 §7），引擎推力/质量恒定。
-- 手动飞行与自动驾驶并存：玩家可以手动 A.S.S.+油门，也可以让节点执行器（AUTO BURN）完成整个点火；两者共用同一套物理。
-- **实时物理**：点火期间引擎推力沿船体当前姿态方向，姿态由 A.S.S. 控制器实际转动（不是瞬时对齐）；预测与实机分离，实机才是真相。
+- 没有地面发射段（v2 起点 LEO，D024）；没有大气飞行/着陆。
+- 核心资源是**时间、Δv、推力方向/油门**；v2.0 无姿态动力学、无限燃料（与旧项目一致）。
+- **A.S.S. = 推力矢量开关**：点哪个方向，主引擎推力就瞬间指向哪个方向；点火中切换也立即生效。没有"船慢慢转过去"。
+- **RCS = 手动平移微调**：独立模式，WASD/Shift/Ctrl 六向推进，方向对应当前坐标系，不是船体姿态。
+- 手动飞行与 AUTO BURN 并存：AUTO 只是替玩家按节点设置方向/油门；玩家可以随时点其它 A.S.S. 方向覆盖。
+- **实时物理**：点火期间引擎推力沿 A.S.S. 当前方向真实积分；预测与实机分离，实机才是真相。
 
 ---
 
@@ -25,20 +27,20 @@
                │ Warp to node          │
                ▼                       │
         ┌──────────────┐               │
-        │ WARP/ALIGN   │               │
-        │ 减速/对准    │               │
+        │    WARP      │               │
+        │ 减速到点火窗口│               │
         └──────┬───────┘               │
-               │ 到点火窗口             │
+               │ 到点火时刻             │
                ▼                       │
         ┌──────────────┐               │
         │   IGNITION   │               │
-        │ 点火/爬升推力 │               │
+        │ A.S.S. 方向/油门│              │
         └──────┬───────┘               │
                │ Burn                  │
                ▼                       │
         ┌──────────────┐               │
         │    BURN      │               │
-        │ 实时物理/油门 │               │
+        │ 实时物理/可切向│               │
         └──────┬───────┘               │
                │ Cutoff                │
                ▼                       │
@@ -61,40 +63,48 @@
 
 **手感**：编辑节点后预测应在 1–2 帧内开始更新，但不得卡住渲染；旧预测线可短暂保留/淡出（见 docs/22）。
 
-### 2.2 WARP / ALIGN
+### 2.2 WARP
 
-- "Warp to node" 以 **点火开始时刻 − 对齐提前量** 为目标（不是节点中心时刻）。
-- 抵达后自动降到 1×；A.S.S. 自动选 `NODE` 目标（或玩家上次选择的方向），开始转向。
-- 若未对齐，节点执行器等待/继续转；超过窗口则报"missed ignition"，玩家可手动重新对准或取消。
-- 对齐期间不点火；HUD 显示 `ALIGNING`、角度误差、预计点火倒计时。
+- `Warp to node` 目标 = **点火开始时刻**（可提前 1–3s 让玩家观察），不是节点中心时刻。
+- 抵达后自动降到 1×；A.S.S. 自动设为 `NODE`（或保持玩家上次方向，设置可配）。
+- 不需要"对准/等待姿态"；到点即可点火。HUD 显示 `T−` 倒计时、`IGNITE` 可用。
+- 若 warp 目标已过：立即进入 READY 或标记 missed（可配置）。
 
 ### 2.3 IGNITION / BURN
 
-- 引擎点火是**有限燃烧**：节点时刻是燃烧中心；点火时刻 = 中心 − 半个燃烧时长（包含爬升补偿，见 docs/21 §5）。
-- 推力沿船体 +Z（鼻锥）；A.S.S. 持续跟踪节点方向；船体偏离会改变实际推力方向。
+- 节点是**有限燃烧**：节点时刻是燃烧中心；点火时刻 = 中心 − 半个燃烧时长。
+- 主引擎推力方向 = A.S.S. 当前选中的方向（瞬时）；推力大小 = 油门 × 最大推力。
+- **点火中切换方向**：玩家点 RETROGRADE/NORMAL 等，下一物理步推力方向即改变；轨道/预测随之变化。AUTO BURN 会显示 `MANUAL VECTOR` 但仍按剩余 Δv 节流/关机（可配置为直接取消 AUTO）。
 - 油门：
-  - 手动：`Z` 全油门、`X` 关机、`Shift/Ctrl` 微调；
-  - AUTO BURN：按剩余 Δv/时间做节流（MechJeb `ThrustForDv`），最后 taper；
-  - 玩家可随时接管（输入优先于自动驾驶）。
-- HUD：点火倒计时、燃烧进度、剩余 Δv、当前油门/TWR、姿态误差、预计关机时刻、`CUTOFF` 提示。
-- **燃烧期间禁止时间加速 >1×**（或物理加速 ≤2×，见 §8）；A.S.S. 不能在有轨 warp 下转向。
+  - 手动：`Z` 全油门、`X` 关机、`Shift/Ctrl` 微调（或滑块）；
+  - AUTO BURN：按剩余 Δv/时间节流，最后 taper；
+  - 玩家输入优先。
+- HUD：点火倒计时、燃烧进度、剩余 Δv、当前油门/TWR、A.S.S. 方向、预计关机时刻、`CUTOFF` 提示。
+- **燃烧期间 1×**（实时物理）；不做姿态对齐，所以不需要为了转向而降 warp；但高 warp 下点火仍禁用。
 
 ### 2.4 CUTOFF / POST-BURN
 
-- 自动：dv_remaining ≤ 0.05 m/s 或到达关机时刻，油门 0，解除 A.S.S./节点执行器控制，清除节点（可配置保留）。
+- 自动：dv_remaining ≤ 0.05 m/s 或到达关机时刻，油门 0，解除 AUTO，清除/标记节点。
 - 手动：玩家松油门/关机；节点不自动删除，玩家可核对。
-- HUD 显示"实际 vs 计划"：Ap/Pe/Inc 差、到达时刻差、剩余 Δv。
+- HUD 显示"实际 vs 计划"：Ap/Pe/Inc 差、剩余 Δv。
 - 玩家可以立即用当前状态建立新节点，或继续 warp。
 
 ### 2.5 盲点火（无节点）
 
-- 玩家不做节点，直接在任意位置：
-  1. A.S.S. 选择方向（PROGRADE/RETROGRADE/NORMAL±/RADIAL±/自定义惯性方向）；
+- 玩家不做节点，直接：
+  1. A.S.S. 选方向（PROGRADE/RETROGRADE/NORMAL±/RADIAL±/TARGET/自定义）；
   2. 油门点火；
   3. HUD 实时显示轨道变化/预测；
   4. 手动关机或设置 Δv 预算（可选）。
 - 盲点火后仍可创建节点；不要求节点存在。
 - 用途：紧急修正、试飞、演示、自由玩法。
+
+### 2.6 RCS 微调
+
+- 主引擎/RCS 是互斥模式，`R` 切换（参考旧项目）。
+- RCS 模式：主引擎关闭；W/S/A/D/Shift/Ctrl 六向平移推进，方向**永远对应当前导航 frame**（默认 LOCAL ORBITAL：W/S prograde/retrograde，A/D anti-normal/normal，Shift/Ctrl radial out/in；切到 ECI/ECEF 等时轴随之切换），**不是船体姿态**。
+- RCS 用于小范围轨道修正、编队/接近（未来）、盲点火微调；不改变 A.S.S. 推力方向。
+- 高 warp 下 RCS 输入清空；RCS 仅在 1×/暂停解除时生效。
 
 ---
 
@@ -122,13 +132,13 @@
 
 - 输入用 DifferentialSlider（滚轮调数位/↑↓/Enter），越界橙色提示；拖动大范围。
 - 显示实时 Δv 矢量、TNB 方向、预计关机轨道；"Snap to prograde/retrograde/normal/radial" 按钮。
-- 节点编辑后**立即**重算该节点及之后的计划段（见 docs/22 §6），前面的段保留。
+- 节点编辑后**立即**重算该节点及之后的计划段（见 docs/22 §5.2），前面的段保留。
 
 ### 3.3 操作
 
-- `Warp to node`：warp 到点火开始前（默认提前 10–30s，可设置）。
-- `Execute node`：AUTO BURN（自动对准→点火→节流→关机）。
-- `A.S.S. NODE`：只把 A.S.S. 对准节点方向，不自动点火（手动玩家用）。
+- `Warp to node`：warp 到点火开始（可提前 1–3s）。
+- `Execute node`：AUTO BURN（自动设 NODE 方向→点火→节流→关机）。
+- `A.S.S. NODE`：只把 A.S.S. 设为节点方向，不自动点火（手动玩家用）。
 - `Delete` / `Duplicate` / `Clear all`。
 - 节点完成/取消后保留历史标记（可配置）。
 
@@ -136,21 +146,22 @@
 
 ## 4. A.S.S. 面板（详见 docs/21）
 
-- 顶层：`OFF`、`KILL ROT`、`NODE`（自动对准下一个节点 Δv 方向）。
-- 模式：`ORBITAL` / `NODE` / `TARGET` / `ADVANCED`。
-- ORBITAL 3×3/罗盘按钮：
-  ```
-        NORMAL+
-  RADIAL-  PROGRADE  RADIAL+
-        NORMAL-
-             RETROGRADE
-  ```
-- TARGET：朝目标天体/目标点，+/−。
-- ADVANCED：参考系下拉 + 方向（顺行/逆行/法向/径向/自定义矢量）+ roll。
-- 选项：`Force Roll` + 角度、`Smooth Control`（自定义角度平滑）、`Engage/Execute`。
-- 状态：目标、误差角、角速度、可用力矩、`ALIGNED/SLEWING/OFF`、AUTO 状态。
-- 快捷条常驻 HUD 底部：PROGRADE / RETROGRADE / NORMAL+ / NORMAL− / RADIAL+ / RADIAL− / NODE / KILLROT，点击即设目标并 engage。
-- A.S.S. 是 v2 扩展（真 Principia 无），参考 MechJeb Smart A.S.S. 的布局/语义与旧游戏 7 方向。
+- **不设 navball**；A.S.S. 面板就是全部方向 UI。
+- 模式：`MAIN ENGINE` / `RCS`（R 切换）。
+- 主引擎模式：
+  - 方向按钮（点击即设推力矢量）：
+    ```
+          NORMAL+
+    RADIAL- PROGRADE RADIAL+
+          NORMAL-
+          RETROGRADE
+    ```
+  - 顶行：`NODE`、`TARGET+`、`TARGET−`、`OFF/CLEAR`；
+  - `ADVANCED`：frame 下拉 + 方向/自定义矢量；
+  - 当前方向/矢量读数、油门。
+- RCS 模式：显示 6 轴标签（W/S/A/D/Shift/Ctrl 对应轴），主引擎禁用，A.S.S. 方向按钮灰显。
+- 点击方向 = 立即设 `thrust_dir`；点火中亦可；无对齐/角速度/误差。
+- A.S.S. 快捷条常驻 HUD 底部（PRO/RETRO/NORMAL±/RADIAL±/NODE），点击等价于面板按钮；**不是 navball**。
 
 ---
 
@@ -158,29 +169,30 @@
 
 ### 5.1 时间加速
 
-- 档位：1×, 5×, 10×, 50×, 100×, 1000×, 10000×, 100000×（具体表可配）；暂停/继续。
+- 档位：1×, 5×, 10×, 50×, 100×, 1000×, 10000×, 100000×（可配）；暂停/继续。
 - 规则：
-  - **点火/对齐/RCS 机动期间 1×**（可允许物理加速 ≤2×）；
-  - 有轨 warp 时姿态冻结，A.S.S. 不能转向；
+  - **主引擎点火期间 1×**（实时物理）；不需要姿态对齐；
+  - 有轨 warp 时主引擎/RCS 不点火；warp-to 节点在点火前自动降 1×；
   - warp-to 目标：节点点火时刻、近地点、远地点、AN/DN、指定 T+、目标天体接近；
-  - warp 在目标前自动降到 1×；用户手动停止优先，不被自动驾驶重新拉高（MechJeb 的 stop latch 语义）。
+  - 用户手动停止优先，AUTO 不重新拉起。
 - 显示：时间、日期、warp 倍数/目标、预计到达剩余时间。
 
-### 5.2 键鼠/手柄（默认，可重绑定）
+### 5.2 键鼠（默认，可重绑定）
 
 | 操作 | 键 |
 |---|---|
 | 暂停 | Space |
 | warp +/− | `.` / `,` |
-| 全油门/关机 | Z / X |
-| 油门微调 | Shift / Ctrl + Z/X（或滑块） |
-| A.S.S. 快捷目标 | 1…7（PRO/RET/N+/N-/R+/R-/NODE） |
-| KILL ROT | 0 |
+| 切换 MAIN/RCS | R |
+| 主引擎全油门/关机 | Z / X |
+| 主引擎微调 | Shift+Z / Ctrl+X |
+| A.S.S. 方向 | 1=PRO, 2=RETRO, 3=NORMAL+, 4=NORMAL−, 5=RADIAL+, 6=RADIAL−, 7=NODE, 0=OFF |
+| RCS 平移 | W/S/A/D + Shift/Ctrl（按住） |
 | 地图/轨道视图 | M |
 | 面板 | F1 Main / F2 Flight plan / F3 A.S.S. / F4 Orbit / F5 Frame |
-| 节点 | N 插入；Delete 删除；Warp to node 可绑 |
+| 节点 | N 插入；Delete 删除 |
 
-窗口内文本输入/滑块获得焦点时不触发全局键。
+窗口内文本输入/滑块获得焦点时不触发全局键；RCS 键在窗口焦点下仍可用（读物理键盘状态）或按设置。
 
 ---
 
@@ -188,73 +200,70 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│ T+ 00:12:34  ×1000 → node  [PAUSED]  Frame: ECI   Target: Earth    │  顶栏
+│ T+ 00:12:34  ×1000 → node  [PAUSED]  Frame: ECI  Target: Earth     │  顶栏
 ├──────────────┬───────────────────────────────────┬──────────────────┤
 │ ORBIT        │                                   │ ENGINE           │
-│ Ap/Pe/Inc    │          3D / MAP VIEW            │ Throttle 78%     │
-│ e/period     │      trajectory + markers         │ TWR 0.42         │
-│ Δv left      │                                   │ Mass 12.0 t      │
+│ Ap/Pe/Inc    │          3D / MAP VIEW            │ Mode: MAIN       │
+│ e/period     │      trajectory + markers         │ Thrust 78%       │
+│ Δv left      │                                   │ TWR 0.42         │
 │ NODE 2 T−    │       [burn guidance overlay]     │ Δv used 120 m/s  │
-│              │                                   │ A.S.S. NODE      │
-│              │                                   │ err 0.8° SLEWING │
+│              │                                   │ A.S.S.: PROGRADE │
+│              │                                   │ vec (ECI) …      │
+│              │                                   │ [RCS axes if RCS]│
 ├──────────────┴───────────────────────────────────┴──────────────────┤
-│   [navball]      [throttle][RCS][SAS]  PRO RET N+ N- R+ R- NODE   │  底栏
-│                  [warp −][warp +]  [Warp to node] [Execute node]   │
+│ [MODE MAIN/RCS] [throttle]   PRO RET N+ N− R+ R− NODE   [warp −/+]  │  底栏
+│ [Warp to node] [Execute node]  A.S.S. direction buttons (no navball)│
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 - **顶栏**：任务时间/日期、warp 状态、暂停、当前 frame、目标、任务状态。
 - **左栏**：轨道遥测（Ap/Pe/Inc/e/周期/中心体）、下一个节点倒计时、剩余 Δv；可折叠。
-- **右栏**：引擎（油门/TWR/质量/Δv used/温度）、A.S.S. 目标/误差/状态、RCS。
-- **底栏**：navball（姿态球）、油门、warp、A.S.S. 快捷按钮、warp-to/execute。
-- **中央 overlay**（仅点火相关）：对齐准星、`ALIGN → IGNITE → BURN → CUTOFF`、倒计时、燃烧进度、剩余 Δv；不遮挡轨道。
+- **右栏**：引擎模式/油门/TWR/质量/Δv used/温度、A.S.S. 当前方向/矢量（文字/数值）、RCS 轴状态。
+- **底栏**：模式指示、油门、warp、A.S.S. 快捷方向按钮、warp-to/execute；**无 navball**。
+- **中央 overlay**（仅点火相关）：`IGNITE → BURN → CUTOFF`、倒计时、燃烧进度、剩余 Δv；方向切换不高亮动画（瞬时）。
 - **地图视图**：轨迹线（history/prediction/plan coast/burn/target）、Ap/Pe/AN/DN/approach/impact markers、节点 trihedron、目标线。
 - **节点 marker**：编号/Δv/时间；选中显示 TNB 轴；可拖拽改时间。
-- **navball**：参考系标签；prograde/retrograde/normal±/radial±/node/target markers；roll 刻度；A.S.S. 目标高亮；姿态误差。
-- 颜色沿用旧游戏 TNB 三色与 KSP/Principia 风格；单位排版按 docs/18 §4.4。
+- 颜色沿用旧项目 TNB 三色与 KSP/Principia 风格；单位排版按 docs/18 §4.4。
 
 ---
 
 ## 7. 飞行模型基线（v2.0）
 
-为了在合理范围内实现"实时物理"，并保护 M1/M5 黄金回归：
-
 | 项 | v2.0 基线 | 后续 |
 |---|---|---|
 | 平移状态 | C 内核 6 自由度 RK45（保留） | 同 |
-| 姿态 | Rust 四元数 + 角速度 + 对角 MOI；A.S.S. 力矩 | 全张量/柔性 |
-| 执行器 | 反作用轮（主）+ RCS 力矩（辅）；无 gimbal/多发动机 | 多发动机/差分油门 |
-| 推力 | 沿船体 +Z，恒定最大推力，质量恒定 | 质量流/Isp/燃料 |
-| 燃料 | 无限（v2.0；旧游戏同样） | v2.1 有限燃料 |
-| 有限燃烧 | 有；中心时刻 + 持续时间/点火提前；燃烧期间实时积分 | 同 |
-| 节点执行 | AUTO BURN 自动对准/点火/节流/关机 | 优化器/自动规划 |
-| 时间加速 | 见 §5 | 物理加速细化 |
-
-> 质量恒定是**有意的阶段性简化**，使 M1/M5 黄金轨迹与现有 C ABI 保持；它不改变"实时姿态+有限燃烧"的核心手感。引入燃料会作为 M5.7 之后的可选扩展，单独更新黄金。
+| 姿态 | **不存在**；无 q/ω/力矩/反作用轮 | 不做（用户明确） |
+| 主引擎 | 推力沿 A.S.S. 当前方向；`a=u·T/m`；油门 | 有限燃料/Isp |
+| A.S.S. | 推力矢量选择器；点击/快捷键瞬时切换 | 更多目标模式 |
+| RCS | 平移微调（当前坐标系 3 轴 6 向）；不改变姿态 | 平移/对接辅助 |
+| 燃料 | 无限（v2.0；旧项目同样） | v2.1 有限燃料 |
+| 有限燃烧 | 有；中心时刻 + 持续时间/点火提前；实时积分 | 同 |
+| 节点执行 | AUTO BURN 自动设 NODE 方向/油门/关机 | 优化器 |
+| navball | **不做**；方向 UI 只在 A.S.S. 面板 | — |
 
 ---
 
 ## 8. 失败、边界与恢复
 
-- **错过点火**：如果到 ignition+lead 仍未对齐，AUTO BURN 标记 missed；玩家可 `Retry alignment` 或取消；不静默重规划。
+- **错过点火**：warp 目标已过则立即进入 READY 或标记 missed（可设置）；AUTO 不静默重规划。
 - **燃烧超调/不足**：自动关机在 0.05 m/s 容差；超调显示 Δv error；手动不强制。
 - **坠毁/过热**：复用现有事件（impact/overheat）；暂停/结束。
 - **warp 中用户操作**：降低 warp、暂停、编辑节点；预测服务取消旧请求。
-- **存档**：保存时间、轨道状态、姿态、A.S.S. 模式/目标、当前燃烧阶段、节点/计划；读档恢复到一致状态；燃烧中存档需特殊处理（见 docs/21 §10）。
+- **存档**：保存时间、轨道状态、A.S.S. 方向/目标、主引擎/RCS 模式、当前 frame、当前燃烧阶段、节点/计划；读档恢复一致；燃烧中存档需特殊处理。
 - **窗口/面板**：自由拖拽/持久化；HUD 可隐藏；截图用固定 UI。
 
 ---
 
 ## 9. 验收场景
 
-1. **基础循环**：LEO → 建 100 m/s 顺行节点 → warp to node → A.S.S. NODE 对准 → 手动点火 → 关机；实际 Ap/Pe 与计划差 <1%。
-2. **AUTO BURN**：同节点 `Execute node`，自动对准/点火/节流/关机，Δv 误差 <0.2 m/s，节点只执行一次。
-3. **反向/法向**：RETROGRADE、NORMAL+ 目标；180° 翻转稳定，无振荡。
+1. **基础循环**：LEO → 建 100 m/s 顺行节点 → warp to node → A.S.S. NODE → 手动点火 → 关机；实际 Ap/Pe 与计划差 <1%。
+2. **AUTO BURN**：同节点 `Execute node`，自动设方向/点火/节流/关机，Δv 误差 <0.2 m/s，节点只执行一次。
+3. **瞬时切换**：燃烧中点 RETROGRADE，下一物理步推力反向；轨道/预测立即变化。
 4. **盲点火**：不建节点，RADIAL+ 点火 5s，轨道变化符合预期，预测线实时更新。
-5. **warp**：warp 到节点前自动减速，不越过点火；warp 中不点火；用户手动停止不被重新拉起。
+5. **RCS**：RCS 模式下 W/A/Shift 平移，轴对应局部轨道系；不改变 A.S.S. 方向；主引擎不可用。
 6. **多节点**：连续两个节点，执行第一个后剩余计划保留，第二个仍可选/执行。
-7. **frame**：切换 ECI/ECEF/HCI，轨迹/节点/ASS 方向一致；ECEF 下轨迹平滑。
-8. **存档**：在 PLAN、WARP、BURN 各阶段存档/读档，状态一致。
+7. **frame**：切换 ECI/ECEF/HCI，轨迹/节点/A.S.S. 方向/RCS 轴一致；ECEF 下轨迹平滑。
+8. **存档**：PLAN、WARP、BURN、RCS 各阶段存档/读档，状态一致。
 9. **性能**：60 fps；点火/高速 warp 时无 >1 帧卡顿；预测线屏幕误差达标（docs/22）。
 
 ---
@@ -262,5 +271,5 @@
 ## 10. 与 UI 1:1 的关系
 
 - 真 Principia 的 1:1 窗口（Main/Flight plan/Orbit analysis/Frame selector/Map markers）是基础（docs/18）。
-- **A.S.S. 窗口、navball、burn guidance overlay、节点快捷条**是 v2 扩展（真 Principia 由 KSP 提供对应能力；纯游戏必须自建），设计参考 MechJeb + 旧游戏，见 docs/21。
-- 飞行计划窗口的 burn editor 需增加"Execute node / A.S.S. NODE / Warp to node"入口；保持 Principia 的 T/N/B 语义（docs/18 §2.2/§2.3）。
+- **A.S.S. 面板、方向快捷条、点火 HUD**是 v2 扩展（真 Principia 由 KSP 提供对应能力；纯游戏必须自建），参考旧项目/MechJeb 的交互，见 docs/21；**没有 navball**。
+- 飞行计划窗口的 burn editor 增加 `Execute node / A.S.S. NODE / Warp to node` 入口；保持 Principia 的 T/N/B 语义。

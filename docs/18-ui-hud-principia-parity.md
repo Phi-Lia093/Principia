@@ -262,7 +262,7 @@
 | **Reference frame selection** | W5/W6 | 天体树 + pin/focus；4/3 帧类型；名称/缩写/描述/tooltip；目标帧；plottable interval（plotting 专用） |
 | **Map/HUD** | §2.5 | 轨迹线角色颜色/线型；Ap/Pe/AN/DN/approach/impact markers + caption；maneuver trihedron markers（拖拽重定时/pin/打开编辑器）；per-frame declutter；frame 指示 + 速度显示 |
 
-v2 差异化保留（不删除）：warp-to PE/AP/AN/DN/NODE（真 Principia 只有 warp-to-maneuver）、A.S.S. 姿态面板（若有姿态模型）、AUTO BURN（可作为 Flight plan 的"执行"）、HUD 的 Δv/thrust/temp/throttle、挑战/战役 overlay（若保留）。
+v2 差异化保留（不删除）：warp-to PE/AP/AN/DN/NODE（真 Principia 只有 warp-to-maneuver）、A.S.S. 推力矢量面板（无姿态动力学）、AUTO BURN（可作为 Flight plan 的"执行"）、HUD 的 Δv/thrust/temp/throttle、挑战/战役 overlay（若保留）。
 
 ### 4.3 逐窗口 v2 布局（简化但保序）
 
@@ -337,7 +337,7 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 | declutter | 无 | per-frame hide sets（markers/celestials） |
 | maneuver marker 交互 | 只画 ring | trihedron + drag retime + pin + click-to-edit + hover caption |
 | 轨迹样式 | 3 色 line | role 颜色/线型（solid/dashed/faded）、target/celestial、configurable draw styles |
-| 导航球/速度显示 | HUD 速度文本 | v2 自绘 frame 指示器/速度标题；可选 navball 等价物 |
+| 方向/速度显示 | HUD 速度文本 | A.S.S. 面板内文字/数值方向 + 速度读数；**不做 navball** |
 | 排版/本地化 | Fluent 基础 | NBSP/负号/角度/∞/em dash；per-body 名词；en/ru 对齐 |
 
 ### 4.7 KSP 专属项 → v2 等价物
@@ -345,28 +345,27 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 | KSP 项 | v2 处理 |
 |---|---|
 | KSP 工具栏 | HUD 顶栏 **Principia** 按钮（主窗口） |
-| KSP navball/速度模式 | v2 **自绘 navball**（姿态/frame/ABI 目标 markers）+ 速度显示模式（Orbit/Surface/Target）；M5.7，docs/21 |
+| KSP navball/速度模式 | **不做 navball**；A.S.S. 面板的推力方向按钮 + 当前矢量/速度文本代替（M5.7，docs/21） |
 | KSP time warp "Warp to manœuvre" | v2 已有 warp-to node；保留并接到 Flight plan |
 | KSP patched conics / FAR | 不移植 |
 | ScenarioModule 持久化 | v2 JSON 存档字段（窗口 show/pos、UI 设置） |
 | 日志/Journal | v2 可保留 debug 日志，不做 UI |
 | KSP 目标/地图选择 | v2 自绘 target 选择/聚焦 |
 
-### 4.8 v2 扩展：A.S.S.、navball、点火 HUD
+### 4.8 v2 扩展：A.S.S. 推力矢量、RCS、点火 HUD
 
-真 Principia 没有 A.S.S. 面板/实时姿态/引擎点火 UI——这些由 KSP 提供。纯轨道游戏必须自建，且它们是**核心玩法**（docs/20/21），不属于"1:1 窗口"但必须与 1:1 窗口共存：
+真 Principia 没有 A.S.S. 面板/实时推力矢量/引擎点火 UI——这些由 KSP 提供。纯轨道游戏必须自建，且它们是**核心玩法**（docs/20/21），不属于"1:1 窗口"但必须与 1:1 窗口共存：
 
 | 组件 | 设计 | 归属 |
 |---|---|---|
-| A.S.S. 窗口 | OFF/KILLROT/NODE + ORBITAL（PRO/RETRO/NORMAL±/RADIAL±）/NODE/TARGET/ADVANCED；Force Roll；误差/角速度/力矩状态；参考 MechJeb Smart A.S.S. | M5.7（docs/21） |
-| navball | 自绘姿态球：参考系、PRO/RETRO/NORMAL±/RADIAL±/NODE/TARGET marker、A.S.S. 目标、roll/pitch；与 A.S.S. 快捷条联动 | M5.7 |
-| 点火 HUD | `ALIGN → IGNITE → BURN → CUTOFF`、倒计时、燃烧进度、剩余 Δv、油门/TWR、姿态误差、关机提示 | M5.7（docs/20 §6） |
-| 油门/RCS/引擎 | 手动油门、AUTO BURN、RCS 姿态、反作用轮；不再是 UI-only | M5.7（docs/21） |
+| A.S.S. 窗口 | 推力矢量选择器：PRO/RETRO/NORMAL±/RADIAL±/NODE/TARGET/ADVANCED + OFF/CLEAR；当前方向/矢量/油门读数；**无姿态/角速度/对齐**；参考 MechJeb 面板交互 + 旧项目 7 方向 | M5.7（docs/21） |
+| 点火 HUD | `IGNITE → BURN → CUTOFF`、倒计时、燃烧进度、剩余 Δv、油门/TWR、当前 A.S.S. 方向；无 ALIGN/姿态误差 | M5.7（docs/20 §6） |
+| 主引擎/RCS | 主引擎油门/AUTO BURN；RCS 六向平移微调（当前坐标系，非船体姿态）；两者互斥模式 | M5.7（docs/21） |
 | 节点执行 | `Warp to node`、`Execute node`、`A.S.S. NODE` 按钮接入 Flight plan/Burn editor | M5.7 |
-| 节点快捷条 | 底栏 PRO/RETRO/NORMAL±/RADIAL±/NODE/KILLROT，一键设 A.S.S. 目标 | M5.7 |
+| 节点快捷条 | 底栏 PRO/RETRO/NORMAL±/RADIAL±/NODE/OFF，一键设 A.S.S. 推力方向 | M5.7 |
 
 - 这些扩展不改变真 Principia 1:1 窗口的布局/文案；放在 HUD/扩展面板区域。
-- A.S.S. 参考 MechJeb 的 UI 语义（选目标即 engage、OFF 释放、KILLROT 以当前姿态为目标、NODE 取下一节点方向），但只保留一套控制律。
+- A.S.S. 参考 MechJeb 的 UI 语义（选目标即生效、OFF/CLEAR 清方向、NODE 取下一节点方向），但**不采用其姿态控制律**；方向瞬时切换。
 
 ---
 
@@ -386,10 +385,11 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 | 10 | 窗口 chrome/持久化/500ms tooltip/输入锁 | M3 简化窗口/无持久化 | P2 | M5.5a |
 | 11 | 排版/单位/per-body 名词 | Fluent 基础 | P1 | M5.5f |
 | 12 | 窗口内 DifferentialSlider 数字编辑 | drag value | P1 | M5.5f |
-| 13 | navball/speed frame 指示 | HUD 速度文本 | P1 | M5.7（docs/21） |
-| 14 | A.S.S. 姿态控制/目标模式 | 无姿态物理 | P0 | M5.7（MechJeb/旧游戏） |
+| 13 | A.S.S. 推力矢量/目标模式 | 无（当前 prograde-only 油门） | P0 | M5.7（docs/21） |
+| 14 | 瞬时方向切换（点火中） | 无 | P0 | M5.7 |
 | 15 | 实时有限点火/节流/关机/AUTO BURN | 固定方向/无姿态 | P0 | M5.7（docs/21） |
-| 16 | 节点执行（warp→align→burn→cutoff） | 只有测试用自动 warp | P0 | M5.7（docs/20/21） |
+| 16 | RCS 六向平移微调（当前坐标系） | 无物理 RCS | P1 | M5.7 |
+| 17 | 节点执行（warp→ignition→burn→cutoff） | 只有测试用自动 warp | P0 | M5.7（docs/20/21） |
 | 17 | 轨迹/预测平滑 + 无卡顿 | 600 s 折线 + 整段重算 | P0 | M5.6（docs/22） |
 
 ---
@@ -417,14 +417,14 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 
 ### M5.7 · 飞行模型/A.S.S./玩法循环（新增）
 
-**目标**：实现 [docs/20](20-gameplay-loop.md) 的 PLAN→WARP→ALIGN→BURN→CUTOFF 循环与 [docs/21](21-ass-attitude-flight.md) 的 A.S.S./姿态/有限燃烧/AUTO BURN；节点编辑→warp to node→A.S.S. 指向→实时点火→真实轨道变化→继续规划；支持盲点火。
-**退出**：docs/21 §9 测试通过；基础循环/AUTO BURN/手动/盲点火可玩；M1/M5 黄金在姿态关闭路径不变；存档中燃烧可恢复。
+**目标**：实现 [docs/20](20-gameplay-loop.md) 的 PLAN→WARP→IGNITION→BURN→CUTOFF 循环与 [docs/21](21-ass-attitude-flight.md) 的 A.S.S. 推力矢量/主引擎/RCS/有限燃烧/AUTO BURN；节点编辑→warp to node→A.S.S. 方向→实时点火→真实轨道变化→继续规划；支持盲点火。**无姿态动力学、无 navball。**
+**退出**：docs/21 §7 测试通过；基础循环/AUTO BURN/手动/盲点火/RCS 可玩；瞬时方向切换正确；M1/M5 黄金不变；存档中燃烧可恢复。
 
 ### 优先级
 
 1. **下一轮先做 M5.6 实时管线**（平滑 + 不卡顿，用户明确下一轮）。
 2. 随后 **M5.7 A.S.S./玩法**（玩法核心；依赖 M5.6 的实时循环）。
-3. 再做 **M5.5 UI/HUD 1:1**（窗口/文案/单位；A.S.S./navball 扩展在 M5.7 已存在时接入）。
+3. 再做 **M5.5 UI/HUD 1:1**（窗口/文案/单位；A.S.S. 扩展在 M5.7 已存在时接入）。
 4. 完成后再进入原 M6（存档/打包）。
 
 ---
@@ -432,7 +432,7 @@ Upcoming manœuvre #3:  Ignition T−01:23:45   [ ] Show on navball [Warp to man
 ## 7. 待确认/开放问题
 
 1. **A.S.S./AUTO BURN/RCS/HUD 遥测**：**已决定保留为 v2 核心玩法**（D030），设计见 docs/21；放在 v2 extension 区域，不混入真 Principia 1:1 窗口。
-2. **导航球**：**做自绘 navball**（M5.7，docs/21 §6），因为纯游戏没有 KSP navball；它同时承担 frame/姿态/目标指示。
+2. **导航球**：**不做 navball**（用户明确）；方向/矢量读数放在 A.S.S. 面板内，HUD 只显示文字摘要。
 3. **OrbitAnalyser 的间隙 (intervals)/Lidov/ground-track** 需要较强数值分析（区间元素、重力场、地形/大气）；实现成本高，是否 M5.5c 全做或先做核心（a/e/i/Ω/ω、apsis altitude、period、nodal precession、graphs）？建议分 M5.5c1 核心 / c2 recurrence+groundtrack。
 4. **目标船/多船**：v2 已决定单船；真 Principia 的 target vessel/approach markers 在单船下无意义。保留 target **celestial**，删除 target vessel/approach，或留作 v2.1 多船。
 5. **窗口布局**：真 Principia 窗口自由浮动；v2 是否固定 HUD 布局（更适合手柄/小屏）或允许自由拖拽？建议自由拖拽+持久化，但提供 reset layout。

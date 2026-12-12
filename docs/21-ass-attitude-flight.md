@@ -1,290 +1,265 @@
-# 21 · A.S.S.、姿态、引擎与点火执行设计
+# 21 · A.S.S.、推力矢量、主引擎与 RCS 设计
 
-> 日期：2026-12-12。目标：为 v2 的"实时点火"提供一套可实现、可测试的姿态/控制/点火方案。参考：MechJeb2 Smart A.S.S. / AttitudeController / NodeExecutor（commit `2863190`）与旧游戏 A.S.S./姿态代码；完整证据见 [research notes](research/mechjeb-ass-notes.md)、[旧姿态审计](research/old-attitude-notes.md)、[旧 UI](research/principia-ui-old-notes.md)。玩法循环见 [20](20-gameplay-loop.md)。
+> 日期：2026-12-12（按用户最终约束修订）。**v2 不做姿态动力学**：A.S.S. 不是姿态控制器，而是**推力矢量选择器**；切换方向立即改变主引擎推力方向，点火中切换也立即生效。**不做 navball**，方向控制只在 A.S.S. 面板内。**RCS 不用于姿态**，只做手动平移微调，方向永远是当前坐标系的 3 轴 6 向，不是船体姿态相对方向。
+>
+> 玩法循环见 [20](20-gameplay-loop.md)；实时轨迹/预测见 [22](22-realtime-trajectory-pipeline.md)；真 Principia 窗口 1:1 见 [18](18-ui-hud-principia-parity.md)。MechJeb 仅参考 A.S.S. 面板的交互/目标模式，**不采用其姿态控制律**。
 
 ---
 
-## 1. 定位
+## 1. 定位与边界
 
-- 真 Principia 本身**不做姿态控制**，它依赖 KSP 的 SAS/RCS/引擎；A.S.S. 是旧游戏对 KSP SAS 的抽象，v2 要保留并参考 **MechJeb Smart A.S.S.** 的交互/算法。
-- 目标不是复刻 KSP 部件/资源系统，而是给纯轨道游戏一套**可信的指向 + 力矩 + 推力**模型：
-  - 玩家选方向（PROGRADE/RETROGRADE/NORMAL±/RADIAL±/NODE/自定义）；
-  - 船实际转动（有角速度、力矩上限、超调/阻尼）；
-  - 引擎推力沿船体鼻锥，有限燃烧期间真实改变轨道；
-  - 自动节点执行器复用同一套姿态/节流控制。
-- v2.0 基线：质量恒定、无限燃料（见 docs/20 §7）；姿态和推力方向是真实的，不瞬移。
+| 项 | v2 设计 |
+|---|---|
+| A.S.S. | 选择主引擎推力方向（PROGRADE/RETROGRADE/NORMAL±/RADIAL±/NODE/TARGET/ADVANCED）；点击即生效，**瞬间**把推力矢量指向该方向 |
+| 姿态 | **不存在**（没有 q/ω/力矩/反作用轮/对齐时间/姿态误差） |
+| navball | **不做**；方向按钮和当前矢量读数只在 A.S.S. 面板 |
+| 主引擎 | 沿 A.S.S. 当前选中的推力方向加速；油门控制大小；有限燃烧 |
+| RCS | 独立模式，只做**平移微调**，不改变姿态/推力方向；轴 = **当前导航 frame** 的 3 轴 6 向（默认 LOCAL ORBITAL） |
+| 时间 | 主引擎点火期间 1×（实时物理）；RCS 微调只在 1×/暂停解除时生效（参考旧项目） |
+| 燃料 | v2.0 恒定质量、无限燃料（与旧项目一致）；有限燃料 v2.1 |
+| 节点 | 节点 Δv 方向可由 A.S.S. `NODE` 选择；AUTO BURN 自动切换方向/油门，但玩家可随时点其它方向立即覆盖 |
+
+**关键手感**：A.S.S. 是"把引擎喷口瞬间转到这个方向"，不是"船慢慢转过去"。点火中玩家点 RETROGRADE，下一物理步推力就反向；预测/轨道立即反映新推力方向。
 
 ---
 
 ## 2. A.S.S. 面板
 
-### 2.1 布局（v2 版，参考 MechJeb SmartASSView）
+### 2.1 布局
 
 ```
-┌ A.S.S. ─────────────────────────────── × ┐
-│ [ OFF ] [ KILL ROT ] [ NODE ]             │  ← 顶行（NODE 自动取下一个节点方向）
-│ Mode: [ORBITAL] [NODE] [TARGET] [ADV]     │  ← 模式页签
-│                                           │
-│ ORBITAL:                                  │
-│              [ NORMAL+ ]                  │
-│   [RADIAL-] [ PROGRADE ] [ RADIAL+ ]      │  ← 罗盘式网格，与 navball 方位一致
-│              [ NORMAL- ]                  │
-│              [ RETROGRADE ]               │
-│  [x] Force Roll  [ 0.0 ] °                │
-│                                           │
-│ NODE:   [ NODE ] [ NODE RETRO ] [ PROGRADE ] … │
-│ TARGET: [ TARGET+ ] [ TARGET- ]           │
-│ ADV:    Reference [HCI ▼] Direction [PROGRADE ▼] │
-│                                           │
-│ Target: NODE  Error: 0.8°  ω: 0.02 rad/s  │
-│ Torque: 82%  RCS: on   [ ALIGNED ]        │
-│ [ EXECUTE ]  ← 仅 ADV/自定义角度需要；普通目标点击即 Engage
-└───────────────────────────────────────────┘
+┌ A.S.S. ──────────────────────────── × ┐
+│ Mode: [MAIN ENGINE] [RCS]              │  ← 主引擎/RCS 模式（R 切换）
+│                                        │
+│  ORBITAL                               │
+│             [ NORMAL+ ]                │
+│   [RADIAL-] [ PROGRADE ] [ RADIAL+ ]   │  ← 点击即设置推力方向
+│             [ NORMAL- ]                │
+│             [ RETROGRADE ]             │
+│                                        │
+│  [ NODE ]  [ TARGET+ ]  [ TARGET- ]    │
+│  [ ADVANCED: frame ▼  direction ▼ ]    │
+│                                        │
+│  Current thrust: PROGRADE              │
+│  Vector (ECI): (+0.000, +0.707, +0.707)│
+│  Main engine: 78%   [ OFF ] [ CLEAR ]  │
+└────────────────────────────────────────┘
 ```
 
-- 与 MechJeb 一致：**选目标即 Engage**；`OFF` 释放控制；`KILL ROT` 目标=当前姿态、目标角速度 0；`NODE` = 下一个未执行节点的 Δv 方向。
-- `AUTO` 状态：当节点执行器/其他自动驾驶占用姿态总线时，面板显示 `AUTO` 并禁止手动改目标（或玩家输入优先，按 docs/20 §2.3）。
-- 目标按钮用 navball marker 图标/颜色；选中高亮。
-- `Force Roll`：锁定 roll 角（默认关；方向目标默认保持当前 roll 并把 roll 角速度目标设为 0）。
+- **不做 navball**；面板内的方向按钮 + 当前推力矢量文本就是全部方向 UI。
+- 点任一方向按钮 = 立即 `thrust_dir = 该方向单位矢量`；当前选中高亮。
+- `OFF/CLEAR`：清除推力方向并关油门；主引擎不可点火（或点火无效）。
+- `NODE`：取下一个未执行节点的 Δv 方向；节点方向实时解析；节点被删/执行后回退到上一个有效方向，并提示。
+- `ADVANCED`：参考系（HCI/ECI/ECEF/MCI/MEO/SEL/…) + 本地方向（前/后/左/右/上/下）或自定义单位矢量；无姿态/roll 概念。
+- **模式**：
+  - `MAIN ENGINE`：主引擎可用；A.S.S. 控制推力方向；Z/X 油门；RCS 输入禁用。
+  - `RCS`：主引擎禁用；WASD/Shift/Ctrl 平移微调；A.S.S. 方向按钮禁用/灰显（不改变 RCS 方向）。
+  - `R` 切换模式（参考旧项目）；切换时自动关主引擎油门/清 RCS 输入，避免残留。
 
-### 2.2 模式/目标
+### 2.2 目标方向公式
 
-| 模式 | 目标 | 方向公式（参考系） |
-|---|---|---|
-| ORBITAL | PROGRADE | `+v̂`（相对中心体惯性速度） |
-| ORBITAL | RETROGRADE | `−v̂` |
-| ORBITAL | NORMAL+ | `+ĥ`，`h = r×v` |
-| ORBITAL | NORMAL− | `−ĥ` |
-| ORBITAL | RADIAL+ | `+r̂`（从中心体向外） |
-| ORBITAL | RADIAL− | `−r̂` |
-| NODE | NODE | 下一个节点的 **Δv 矢量方向**（实时解析 TNB，非缓存） |
-| NODE | NODE RETRO | `−`节点方向（用于反向修正/展示） |
-| TARGET | TARGET+ | `(r_target−r_ship)/|…|`（目标天体/点） |
-| TARGET | TARGET− | 反向 |
-| ADVANCED | 任意 | 参考系 `R` × 本地方向（前/后/左/右/上/下），或自定义 HCI 矢量 + 期望 up |
-| KILLROT | — | 目标=当前姿态，ω_target=0 |
+中心体状态 `r`（相对中心体）、`v`；`r̂=r/|r|`、`v̂=v/|v|`、`ĥ=(r×v)/|r×v|`：
 
-- 目标方向不能为零/退化时：
-  - 速度≈0：PROGRADE 退回当前姿态或最近一次有效方向；
-  - `r` 与 `v` 共线：NORMAL 用参考系北极/上次法向；
-  - 节点 Δv≈0：退回 PROGRADE 并显示 "no node direction"。
-- 参考系：默认中心体惯性（ECI）；节点方向用节点所在 frame 的实时 TNB；切换 frame 时目标重新计算。
+| 目标 | 单位矢量（HCI，实时解析） |
+|---|---|
+| PROGRADE | `+v̂` |
+| RETROGRADE | `−v̂` |
+| NORMAL+ | `+ĥ` |
+| NORMAL− | `−ĥ` |
+| RADIAL+ | `+r̂` |
+| RADIAL− | `−r̂` |
+| NODE | `normalize(Δv_node)`（节点 TNB 解析，实时） |
+| TARGET+ | `normalize(r_target−r_ship)` |
+| TARGET− | 反向 |
+| ADVANCED | 选定 frame 的基向量/自定义矢量 |
 
-### 2.3 姿态状态与时间步
+退化保护：
+- `|v|≈0`：PROGRADE/RETRO 回退到当前有效方向，并提示 "no prograde"；
+- `r×v≈0`：NORMAL± 回退到参考系北极/上次法向；
+- 节点 Δv≈0：NODE 回退到 PROGRADE；
+- 所有方向单位化；零矢量不设置（保持旧方向）。
 
-- 状态：`q`（body→inertial，鼻锥 +Z）、`ω`（body 角速度，rad/s）、`I = diag(Ix,Iy,Iz)`、`τ_wheel`、`τ_rcs`、`ω_max`、`mode/target/roll`。
-- v2 在 **Rust `sim::attitude`** 中积分姿态，C 内核保持 6-DOF 平移（D026/§9）；每帧/子步把当前鼻锥方向作为推力方向传给 `pc_sim_set_thrust`。
-- 姿态积分：`q̇ = ½ q ⊗ [0, ω]`，`ω̇ = I⁻¹(τ − ω×(Iω))`；半隐式欧拉 + 归一化；子步 ≤5 ms（或 200–1000 Hz），warp>1 时冻结（见 §7）。
+**参考系**：目标方向默认在当前导航 frame（HUD frame selector）中解析；节点方向用节点自己的 frame/TNB。切换 frame 后按钮标签/矢量读数随之更新。
+
+### 2.3 即时性
+
+- 无 slew/rate/torque；`thrust_dir` 在命令被 sim 线程消费后的下一子步生效（≤1 物理步，通常 ≤16 ms）。
+- 点火中切换方向：立即改变 `pc_sim_set_thrust(dir, accel, dv_target)` 的 `dir`；C 内核下一步用新方向。
+- A.S.S. `OFF` 时主引擎油门强制 0；重新选方向后油门可恢复（不自动满油门）。
+- 切换方向不重置有限燃烧的已用 Δv/计划时长；AUTO BURN 会实时重算剩余方向/Δv（见 §4）。
 
 ---
 
-## 3. A.S.S. 控制律
+## 3. 主引擎模型
 
-采用 **BetterController** 的两级级联（删掉 MechJeb 的 4 套控制器，只保留默认律）：
+- 引擎：最大推力 `T`（N），恒定质量 `m`（kg，v2.0），`a_max=T/m`。
+- 油门 `u∈[0,1]`；推力加速度 `a = u·a_max·thrust_dir`；`thrust_dir` 是 HCI 单位矢量。
+- 无限燃料/恒定质量；`dv_used` 累计 `∫a dt`。
+- 发动机响应：v2.0 理想瞬时（不做 spool）；若后续需要，可加一阶响应，但**不引入姿态**。
+- 过热/撞击事件沿用现有 C 内核。
 
-### 3.1 误差
+### 3.1 手动点火
 
-- 目标 `q_des`；当前 `q`。
-- `q_err = q_des⁻¹ ⊗ q`（body 系），最短旋转；分解：
-  - **鼻锥误差**：`φ = acos(d_z)`，轴 `a = normalize(−d_y, d_x, 0)`（体坐标），φ 为鼻锥到目标方向角；
-  - **roll 误差**：`ψ = clampPi(2 atan2(q_err.z, q_err.w))`；
-  - 误差向量 `e = (a_x φ, ψ, a_y φ)`（pitch, roll, yaw）。
-- 大角度（>175°）冻结旋转轴，避免奇异。
+1. A.S.S. 选方向（点击/快捷键）。
+2. Z 全油门 / X 关机 / Shift+Z、Ctrl+X 微调（或油门滑块）。
+3. 实时积分，HUD 显示当前方向/油门/Δv used/轨道。
+4. 点火中可直接点其它方向：推力矢量立即改变，轨道随之变化。
 
-### 3.2 速率目标（位置环）
+### 3.2 有限燃烧与节点执行
 
-```
-α_max = τ_avail / I                       # 每轴最大角加速度
-ω_max = max(α_max·T_stop, √(2α_max·θ_stop), π/T_flip)
-        T_stop=2s, θ_stop=13.5°, T_flip=120s
-φ_eff = Soften²·α_max/(2·Kp²)             # Soften=0.6, Kp=2.03
-
-若 |e| > 2φ_eff:                          # 远距离：bang-bang 减速曲线
-    ω_cmd = Soften·sign(e)·√(2α_max·(|e|−φ_eff))
-否则:                                      # 近距离：位置 PID
-    ω_cmd = PID_pos(e)   # Kp=2.03, Ti=1.97s, Td=0, 输出限幅 ±ω_max
-ω_cmd = clamp(ω_cmd, ±ω_max)
-```
-
-- roll：`ω_cmd_roll *= rollWeight`，`rollWeight = clamp01((45°−φ_nose)/(45°−5°))`；roll 速率再限制为 `0.5·min(α_pitch,α_yaw)/max(noseRate,ε)`，避免 roll 抢 pitch/yaw。
-- 近距离 PID 积分在误差快速变化/roll 未收敛时冻结（anti-windup）。
-
-### 3.3 力矩（速度环）
-
-```
-ω̇_cmd = PID_vel(ω_cmd − ω)   # Kp=7.98, Ti=Td=0, 输出限幅 ±α_max
-τ_cmd = I·ω̇_cmd
-τ_cmd = clamp(τ_cmd, ±τ_avail)  # 逐轴；或按总力矩范数缩放
-```
-
-- 输出到执行器：反作用轮 + RCS 力矩；按可用容量比例分配/逐轴饱和：
-  `τ_wheel = clamp(τ_cmd, ±τ_wheel_max)`，剩余由 RCS 补（若 RCS 姿态开启）。
-- 平滑：一阶低通 `τ_smoothed += 0.1(τ_cmd−τ_smoothed)`（Torque smoothing），避免抖动。
-- 死区：误差 <0.02° 且 |ω|<0.001 rad/s 时 `ALIGNED`，τ=0。
-- 初始参数可用 MechJeb 默认；v2 UI 只暴露 `Max slew rate`、`Torque limit`（高级设置），不暴露 20 个 PID 参数。
-
-### 3.4 无/弱力矩与饱和
-
-- `τ_avail` 按轴计算；某轴为 0 时该轴不输出，其他轴继续；HUD 警告 "NO TORQUE"。
-- 饱和时控制器仍稳定：积分冻结/抗饱和；不产生 NaN。
-- 180° 反向：使用冻结轴/最短旋转，禁止除零；测试必须覆盖。
-
-### 3.5 姿态执行器（v2.0）
-
-- 反作用轮：`τ_wheel = (τwx,τwy,τwz)`，持续力矩，无燃料（或简化电量无限）。
-- RCS：`τ_rcs` 作为补充力矩；同时可提供平移（v2.1 再细化）；RCS 开启时 A.S.S. 可用全部力矩。
-- 无 gimbal/差分油门；单引擎。
-- 与旧游戏不同：**RCS 产生姿态力矩**（旧游戏 RCS 只平移），这是为了 A.S.S. 手感；RCS 点火期间仍作用于姿态。
-
----
-
-## 4. 引擎与燃料基线
-
-- 引擎：`max_thrust T`（N），`mass m`（kg），`a_max=T/m`；推力沿 body +Z；油门 `u∈[0,1]`。
-- v2.0 质量恒定、无限燃料：`a = u·a_max`；有限燃烧时长 `t_burn = |Δv|/a_max`（全油门）。
-- 可选（v2.1，不在本轮）：`mdot = T/(Isp·g0)`，`m(t)=m0−∫mdot u dt`，`Δv=ve ln(m0/m1)`；C 内核需要 mass 更新/推力回调；会改变 M1/M5 黄金，单独里程碑。
-- 引擎响应：一阶爬升 `u_eff` 时间常数 0.1–0.3s（可配），用于点火提前量；v2.0 可先理想瞬时，保留接口。
-- 过热/撞击沿用现有事件。
-
----
-
-## 5. 有限燃烧与节点执行
-
-### 5.1 时间定义
-
-- 节点 `t_node` = **燃烧中心时刻**。
-- 全油门燃烧时长 `t_burn = |Δv|/a_max`（质量恒定时；若未来质量变化，按 MechJeb 的"烧掉前半 Δv 的时间"计算 `t_half`，不是简单 `t_burn/2`）。
-- 点火时刻 `t_ign = t_node − t_half`，其中 v2.0 `t_half=t_burn/2 + t_spool`；AUTO BURN 的 warp 目标是 `t_ign − lead`（默认 lead=10–30s，玩家可配）。
-- 燃烧期间实际 Δv 通过积分 `a dt`（或 C 内核 `dv_used`）累计；Δv 剩余 = 计划矢量 − 已交付矢量（方向投影）。
-
-### 5.2 自动节点执行状态机
-
-```
-IDLE
-  → (Execute node) INITIAL_WARP      // warp 到 t_ign − InitialLead(600s) 或直接到 lead
-  → ALIGNING                         // 1×，A.S.S. NODE，检查对准/角速度
-  → WARPING (可选)                   // 已对准且 autowarp，warp 到 t_ign − lead
-  → LEAD                             // 1×，最后对准/检查
-  → BURN                             // 点火、节流、实时积分
-  → IDLE                             // cutoff，解除控制，标记节点执行
-```
-
-- 条件：
-  - `ALIGNED`: 误差 <0.5–1°；
-  - `settled`: |ω| < 0.001 rad/s（roll 可按设置忽略）；
-  - 未对准到 `t_ign`：进入 `ALIGNING` 继续等/转；超过 `t_ign+max_late`（如 30s）标记 missed，不自动重规划。
-  - warp 中不能转向：需要对准时自动降 1×。
-- 自动节流（`ThrustForDv`）：
+- 节点 `t_node` = 燃烧中心；全油门时长 `t_burn = |Δv|/a_max`；点火 `t_ign = t_node − t_burn/2`（恒定质量；不做 spool 补偿）。
+- `Warp to node` 目标 = `t_ign`（无对齐提前量；可提前 1–3s 让玩家观察）。
+- `Execute node`（AUTO BURN）：
+  ```
+  IDLE → WARP_TO_IGNITION → BURN → IDLE
+  ```
+  - 到 `t_ign` 自动把 A.S.S. 设为 NODE，油门按节流律爬升；
+  - 燃烧中每 tick 用当前实际状态重新解析剩余 Δv 方向（不是缓存），更新 A.S.S. NODE 矢量；
+  - 玩家点击其它方向立即覆盖 AUTO 的方向（并保持 AUTO 节流/关机逻辑？设计：玩家覆盖方向后，AUTO 继续按节点 Δv 预算节流，但方向用玩家选择；HUD 显示 `MANUAL VECTOR`）；
+  - 关机：`dv_remaining ≤ 0.05 m/s` 或到达计划 cutoff；节点标记 executed；
+  - 错过点火：warp 目标已过则立即进入 BURN 或标记 missed（可设置）。
+- 节流律（参考 MechJeb `ThrustForDv`，不做姿态）：
   ```
   a_max = T/m
-  dv_spool = a_current·T_response
-  a_des = (dv_left − dv_spool)/(τ_c + T_response)
+  a_des = (dv_left − a_current·T_resp)/(τ_c + T_resp)
   u = clamp(a_des/a_max, 0.01, 1)
+  τ_c = 0.5s（dv_left≤10 或低推力时 2s）
   ```
-  `τ_c=0.5s`（dv_left≤10 或低推力时 2s）；关机条件 `dv_left≤0.05 m/s` 或到达预测 cutoff。
-- 手动模式：玩家按 Z/X/滑块；A.S.S. 目标可 `NODE`/PROGRADE 等；关机手动。
-- 自动执行器不得使用"固定 HCI 方向"作弊：它必须通过 A.S.S. 指向并让真实姿态产生推力；实际偏差计入 Δv 误差。
+- 有限燃烧期间方向可随时改；剩余 Δv 预算按**投影到节点方向的已交付 Δv**计算，避免方向变化后重复计算。简化：AUTO BURN 用 `dv_left = |v_target−v_current|` 在每 tick 重算，或累计投影；实现时以测试稳定为准。
+- 盲点火：无节点，玩家选方向+油门，手动关机；AUTO 不参与。
 
-### 5.3 节点执行与预测的关系
+### 3.3 预测与点火
 
-- 计划（plan）使用理想节点方向/Δv 生成预测；实机执行有姿态误差、节流误差，因此实际轨道与计划有偏差——这正是玩法。
-- 执行器每 tick 用当前实际速度重新计算剩余 Δv 方向（实时 TNB），而不是缓存。
-- 执行完成后节点标记 executed；可选保留/删除；计划后续段保留。
+- 预测线在点火期间按**当前 thrust_dir + 油门**做短 horizon 预测（可选），长 horizon 标 stale；关机后 re-anchor（见 docs/22 §5.3）。
+- 因为推力方向瞬间改变，点火中换方向后预测应立即反映新方向；worker 请求会合并/覆盖，不会积压。
 
 ---
 
-## 6. navball / HUD 姿态显示
+## 4. RCS（平移微调）
 
-- v2 自绘 navball（2D 投影球）：中心=鼻锥 +Z；显示：
-  - 参考系标签（ECI/ECEF/HCI/节点 frame）；
-  - PROGRADE/RETROGRADE/NORMAL±/RADIAL± 标记（绿/红/紫等）；
-  - NODE 方向标记（金色）；
-  - TARGET 标记；
-  - A.S.S. 目标标记（高亮圈）；
-  - roll 刻度、pitch 梯；
-  - 误差弧（当前鼻锥到目标）。
-- 投影：把单位方向 `d_world` 转到 body/屏幕：`screen = project(q⁻¹ d_world)`；背面点隐藏/变暗；与旧游戏 RCS gizmo 类似但升级为球。
-- A.S.S. 快捷条与 navball 同色，点击设置目标。
-- 燃烧 overlay：`ALIGNED` 后显示 `IGNITE`；`BURN` 显示剩余 Δv/进度；`CUTOFF` 闪烁。
+### 4.1 语义
+
+- RCS **不改变姿态/推力方向**；只施加平移加速度。
+- RCS 模式与主引擎互斥：RCS 模式下主引擎油门强制 0；主引擎模式下 RCS 输入禁用。
+- 加速度 `a_rcs = F_rcs/m`，按 6 个轴分别施加；多轴可同时（相反方向抵消）。
+- v2.0 无限 RCS 工质；`dv_used` 可分别统计主引擎/RCS（HUD 显示）。
+- RCS 只在 1× 或暂停解除时生效；高 warp 下清空输入（参考旧项目）。
+
+### 4.2 坐标轴（关键）
+
+**RCS 轴永远属于当前导航 frame，不是船体姿态。** 当前 frame 由 Frame selector 决定（默认 `LOCAL ORBITAL`，即旧项目的局部轨道系；切到 ECI/ECEF/HCI/MCI 等时轴随之切换）：
+
+| 键 | 轴 | 当前 frame=LOCAL ORBITAL（默认） | 当前 frame=ECI/ECEF/… |
+|---|---|---|---|
+|---|---|---|---|
+| W / S | +X / −X | +prograde / −prograde | frame +X / −X |
+| D / A | +Y / −Y | +normal / −normal | frame +Y / −Y |
+| Shift / Ctrl | +Z / −Z | +radial(out) / −radial(in) | frame +Z / −Z |
+
+- 旧项目默认：W/S prograde/retrograde，A/D anti-normal/normal，Shift/Ctrl radial out/in；v2 默认保持一致。
+- **没有单独的 RCS frame 设置**：RCS 轴 = 当前导航 frame；默认 LOCAL ORBITAL，Frame selector 切到 ECI/ECEF/HCI/MCI 时 RCS 轴自动跟随。**绝不使用船体姿态**。
+- HUD 显示 RCS 轴标签（PRO/RET/N+/N−/R+/R− 或 X/Y/Z）和当前推力方向；不做导航球。
+- 轴随当前轨道/ frame 实时更新（例如近地点后 prograde 方向变化），RCS 推力方向随轴即时更新。
+- 相反键同时按：净命令 0，但两个方向指示灯可闪烁（旧项目行为）。
+
+### 4.3 模式切换
+
+- `R` 切换 MAIN ENGINE/RCS（旧项目）。
+- 切到 RCS：主引擎油门 0、清空 RCS 键、A.S.S. 面板方向按钮灰显；保留最后 A.S.S. 方向（切回主引擎时恢复，但油门仍 0）。
+- 切到主引擎：清空 RCS 键；A.S.S. 方向恢复/上次选择；油门需玩家重新给（安全）。
+- 存档保存当前模式、A.S.S. 方向；RCS 轴由全局 frame 决定（随存档 frame）。不保存按键。
 
 ---
 
-## 7. 时间加速下的姿态
+## 5. 操作/UI 汇总
 
-- **有轨 warp**（>1×）：姿态物理冻结；A.S.S. 保持/重新计算目标但不施力矩；不能转向；HUD 显示 `WARP: attitude frozen`。
-- **物理 warp**（可选 ≤2×）：姿态积分继续；控制器用 `dt/0.02` 补偿增益；v2.0 建议燃烧/对齐只允许 1×，避免复杂度。
-- warp-to 点火：在 `t_ign−lead` 停 1×；若目标时刻已过，标记 missed/立即进入 BURN（可配）。
-- 用户手动停止 warp 优先；AUTO BURN 不强行重新拉起（参考 MechJeb `StoppedByOther`）。
+| 操作 | 键/控件 |
+|---|---|
+| 切换 MAIN/RCS | R（或面板按钮） |
+| 主引擎全油门/关机 | Z / X |
+| 主引擎微调 | Shift+Z / Ctrl+X（或滑块） |
+| A.S.S. 方向 | 面板按钮；快捷键 1=PRO,2=RETRO,3=NORMAL+,4=NORMAL−,5=RADIAL+,6=RADIAL−,7=NODE,0=OFF |
+| RCS 平移 | W/S, A/D, Shift/Ctrl（按住） |
+| 节点 warp/execute | Flight plan 按钮；`Warp to node` / `Execute node` |
+| 暂停/warp | Space / `.` `,` |
+| 模式/方向显示 | A.S.S. 面板内：当前方向、矢量、油门、RCS 轴标签；HUD 可显示文字摘要，但**无 navball** |
+
+HUD 不再有 navball；底部只保留 throttle/warp/A.S.S. 快捷条（可点击设置方向）和 RCS 模式指示。A.S.S. 面板是方向控制的唯一完整 UI。
 
 ---
 
-## 8. 数据/API 变更（实现清单）
+## 6. 数据/API 变更
 
-### 8.1 C 内核
+### 6.1 C 内核
 
-- **不改变 6-DOF 状态**；新增/复用：
-  - `pc_sim_set_thrust(dir, accel, dv_target)` 每控制子步调用；`dir = q·(0,0,1)`，`accel = u·T/m`。
-  - 可选 `pc_sim_set_mass`/mass flow（v2.1，不在本轮）。
-  - 预测仍用理想节点方向/Δv；姿态不进入 C 内核/预测，保持黄金回归。
-- 若 C 内核 `pc_sim_step` 的步长大于姿态控制周期，拆成 ≤5–20ms 子步（live burn 1× 下单帧即可）。
-
-### 8.2 `crates/sim`
-
-- 新 `attitude.rs`：
-  ```rust
-  struct Attitude { q: Quat, omega: V3, moi: V3, torque_wheel: V3,
-                    torque_rcs: V3, max_rate: f64 }
-  enum SasMode { Off, KillRot, Orbital(OrbitalTarget), Node, Target, Advanced }
-  enum OrbitalTarget { Prograde, Retrograde, NormalPlus, NormalMinus, RadialPlus, RadialMinus }
-  struct AttitudeTarget { q_des: Quat, frame: FrameKind, roll: Option<f64> }
-  fn resolve_target(state, node, mode) -> Option<Quat>;
-  fn step(att: &mut Attitude, target: &AttitudeTarget, dt: f64) -> AttitudeStatus;
+- 保持 6-DOF 平移；**无姿态字段**。
+- 每子步：
+  ```c
+  pc_sim_set_thrust(thrust_dir, u*T/m, dv_target);
+  pc_sim_step(t + substep, ...);
   ```
-- `engine.rs`：`EngineSpec { max_thrust, mass, min_throttle, response_tau }`；`BurnPlan`（节点→点火/时长/Δv）；`BurnExecutor` 状态机。
-- `FlightState` 增加 `attitude`, `engine`, `sas`, `burn_phase`, `ignition_time`, `dv_left`；保存/恢复。
-- 预测不使用 attitude；燃烧计划预测用理想方向；手动燃烧期间的 live 预测见 docs/22。
-- `ShipVisual` 增加 `torque`, `moi`, `max_rate`, `engine`。
+  `thrust_dir` 由 A.S.S. 解析；切换方向在下一子步生效。
+- RCS：新增 `pc_sim_set_rcs(accel_local_frame_vector)`，或在 sim 层把 RCS 加速度合成到 `pc_sim_set_thrust` 外的额外加速度接口；推荐 C 内核新增 `pc_sim_set_aux_accel(vec3)`（RCS + 未来其他外力），每子步设置。
+- 预测：按当前主引擎方向/油门或节点计划积分；不涉及姿态。
 
-### 8.3 App/UI
+### 6.2 `crates/sim`
 
-- `GameState`：`attitude`, `sas_mode`, `auto_burn`, `burn_phase`, `navball`, `throttle`；`advance` 每帧：
-  1. 读取命令（A.S.S./油门/节点执行）；
-  2. 解算目标，`attitude.step(dt)`；
-  3. `pc_sim_set_thrust(q·+Z, u·T/m, dv_target)`；
-  4. `pc_sim_step`；
-  5. 更新 navball/HUD/预测请求。
-- `Command`：`SetSas(mode/target)`, `SetThrottle`, `ExecuteNode`, `AbortBurn`, `KillRot`, `WarpToNode`.
-- 新窗口 `A.S.S.`；HUD 快捷条；burn overlay；节点编辑器按钮。
-- `GameHud` 字段：姿态误差、角速度、力矩、燃烧阶段、倒计时、剩余 Δv。
+```rust
+enum EngineMode { Main, Rcs }
+enum AssTarget { Off, Prograde, Retrograde, NormalPlus, NormalMinus,
+                 RadialPlus, RadialMinus, Node, Target, Advanced(FrameKind, V3) }
+struct Propulsion {
+    engine_mode: EngineMode,
+    ass_target: AssTarget,
+    thrust_dir: V3,        // HCI unit, set instantly
+    throttle: f64,
+    rcs_cmd: [f64; 6],     // 6 axes in the current navigation frame
+    dv_main: f64, dv_rcs: f64,
+}
+fn resolve_ass_target(state, node, target, frame) -> Option<V3>;
+fn rcs_basis(state, frame) -> [V3; 3];
+```
+
+- `FlightState` 增加 `propulsion`；无 q/ω/torque/MOI。
+- `BurnExecutor` 状态机：`Idle → WarpToIgnition → Burn → Idle`；无 Alignment。
+- 节点执行时 A.S.S. 目标 = Node；方向每 tick 重新解析；玩家覆盖时 `ass_target=Advanced/other`，HUD 标 MANUAL VECTOR。
+- 存档保存 propulsion（模式/A.S.S. 方向/油门/RCS cmd）/节点执行阶段；RCS 轴由 frame 决定。
+
+### 6.3 App/UI
+
+- `Command`：`SetAssTarget`, `ToggleEngineMode`, `SetThrottle`, `SetRcsCmd`, `WarpToNode`, `ExecuteNode`, `AbortBurn`（RCS 轴只跟随当前 frame，无独立 frame 命令）。
+- `GameState::advance`：解析 A.S.S. 方向 → 每子步 `pc_sim_set_thrust` + RCS aux accel → `pc_sim_step` → 更新 HUD/预测。
+- 删除姿态/navball 相关计划和代码路径；A.S.S. 窗口显示方向/模式/油门/RCS 状态。
+- HUD：文字 `A.S.S.: PROGRADE   thrust 78%`、`MODE: MAIN/RCS`、RCS 轴标签；无姿态球。
 
 ---
 
-## 9. 测试/验收
+## 7. 测试/验收
 
 | # | 测试 | 通过标准 |
 |---|---|---|
-| 1 | 6 种轨道目标方向 | 单位向量正确，与 v/r/h 公式误差 <1e-9 |
-| 2 | 180° 反向翻转 | 稳定、无奇异；时间符合 `ω_max`/力矩 |
-| 3 | 力矩/速率上限 | ≤τ_max、≤ω_max；无 NaN |
-| 4 | 无目标/无 RCS | 阻尼到静止，不振荡 |
-| 5 | 节点执行 | 自动对准→点火→关机；Δv 误差 <0.2 m/s；节点只执行一次 |
-| 6 | 有限燃烧居中 | 计划/实机终点差 <1 km；点火/关机时刻符合 |
-| 7 | 手动点火 | 推力沿鼻锥；姿态变化影响轨道；A.S.S. 方向正确 |
-| 8 | 盲点火 | 无节点也能点火/关机，轨道变化可预测 |
-| 9 | warp 规则 | 不越过点火；warp 中不转向；用户停止优先 |
-| 10 | 非对齐 | 错过点火有明确状态，不静默重规划 |
-| 11 | 存档 | 各阶段读档一致（含姿态/燃烧阶段） |
-| 12 | 回归 | M1/M5 黄金测试不变（姿态关闭的路径） |
+| 1 | 目标方向公式 | PRO/RETRO/NORMAL±/RADIAL±/NODE/TARGET 单位矢量正确（<1e-9） |
+| 2 | 即时切换 | 点火中切 RETROGRADE，下一物理步加速度反向；无过渡/延迟 |
+| 3 | 主引擎/RCS 互斥 | 模式切换后引擎/ RCS 输入不串；油门清零 |
+| 4 | RCS 轴 | 轴跟随当前轨道/frame，不随船体姿态（无姿态状态） |
+| 5 | 6 向组合 | W/S/A/D/Shift/Ctrl 同时按，净加速度正确；相反抵消 |
+| 6 | 有限燃烧 | 节点中心/点火/时长；Δv_used 与计划误差 <0.2 m/s |
+| 7 | AUTO BURN | 自动方向/节流/关机；节点只执行一次；玩家可覆盖方向 |
+| 8 | 盲点火 | 无节点可点火/关机，轨道变化符合推力矢量 |
+| 9 | 预测 | 点火中换方向，短 horizon 预测在 ≤2 个 worker 周期内反映 |
+| 10 | warp | 燃烧 1×；RCS 高 warp 清输入；warp to node 不越过点火 |
+| 11 | 存档 | 模式/方向/燃烧阶段恢复；RCS 轴随 frame 恢复 |
+| 12 | 回归 | M1/M5 黄金不变（无姿态路径） |
 
 ---
 
-## 10. 陷阱
+## 8. 陷阱
 
-- **轴顺序**：MechJeb 内部 `(pitch, roll, yaw)` 与 KSP `(pitch, yaw, roll)` 不同；v2 用显式 `(x,y,z)` 轴并文档化，不做隐式交换。
-- **半燃烧时长 ≠ 燃烧时长/2**（质量变化时）；v2.0 恒定质量可简化，但公式保留。
-- **节点时间语义**：中心时刻 vs 点火时刻；UI 必须标明（默认中心）。
-- **warp 中姿态冻结**：不能在 warp 中假装转向；需要先降 1×。
-- **预测/实机不同步**：计划是理想，实机有姿态/节流误差；不要用实机状态偷偷覆盖计划。
-- **反作用轮/ RCS 无穷力矩**：必须限幅，否则 A.S.S. 瞬移。
-- **roll 耦合**：方向目标默认 kill roll；force roll 时单独控制。
-- **NaN/零向量**：所有 normalize/除法加保护。
+- **不要**给 A.S.S. 加 slew/rate/torque/对齐容差——用户明确瞬时。
+- **不要**把 RCS 轴做成 body-relative；必须在当前轨道/frame 中；切换 frame 时轴同步。
+- **不要**做 navball；方向 UI 只在 A.S.S. 面板。
+- 主引擎/RCS 模式互斥，切换时清油门/键，避免"RCS 模式主引擎残留"。
+- 节点 Δv 方向每 tick 重新解析；不要缓存到燃烧开始。
+- 方向切换后 `dv_target`/AUTO 预算要处理，避免重复计算或方向反转后 dv_used 错误。
+- 鼠标点击 A.S.S. 按钮时不要被键盘 RCS 键卡住；窗口焦点/按键释放要清。
+- 高 warp 下 RCS 输入清空；主引擎燃烧固定 1×。

@@ -17,7 +17,7 @@
 
 ```
 sim 线程（固定步长 + 事件）
-   └─ 原子世界快照（ship/attitude/bodies/time）
+   └─ 原子世界快照（ship/propulsion/bodies/time）
         ├─ 预测 worker（单槽输入/输出，≤50 Hz，预算式）
         │     └─ 分段 C¹ Hermite 轨迹（error-bounded，增量/缓存）
         └─ 渲染线程（每帧只做屏幕空间自适应重采样 + 上传）
@@ -83,7 +83,7 @@ pub struct Trajectory {
 pub struct WorldSnapshot {
     pub epoch: f64,
     pub state_id: u64,       // 每次物理状态/计划变化递增
-    pub ship: ShipState,     // 含 pos/vel/attitude/engine
+    pub ship: ShipState,     // 含 pos/vel/propulsion(engine mode/thrust_dir/throttle/rcs)
     pub plan_generation: u64,
     pub bodies: Arc<[BodyState]>,
 }
@@ -129,7 +129,7 @@ UI/Render 线程
 
 Sim 线程（固定步长）
   ├─ 跑 C 内核（平移 + 事件）
-  ├─ 跑 Rust 姿态/引擎/燃烧（docs/21）
+  ├─ 解析 A.S.S. 推力方向/主引擎/RCS（docs/21）；无姿态
   └─ 发布 WorldSnapshot（双缓冲/Arc）
 
 Prediction worker（1 个）
@@ -194,6 +194,7 @@ Plan worker（可选，或合并到 prediction worker）
   1. **短 horizon live 预测**（如 1–3 个轨道周期/到当前节点结束）以 10–20 Hz 异步更新，供玩家看“当前推力会把轨道带向哪”；
   2. 长 horizon / 计划预测保持旧值（标记 stale），直到 cutoff 后 re-anchor；
   3. 关机后立即请求新预测。
+- 点火中切换 A.S.S. 推力方向/油门会改变短 horizon 预测；请求单槽覆盖，不排队；新结果未到前继续画旧线/淡出。
 - 渲染对短 horizon 的新旧预测做**短交叉淡入**（100–150 ms）或按 epoch 对齐裁剪，避免跳变；如果新旧差异过大，优先画新线并让旧线淡出。
 - 也可以选择点火期间只显示“计划线 + 实际 history”，不显示 live 长预测——这是简化选项；但短 horizon 预测更符合“实时物理”的反馈需求。
 
@@ -258,12 +259,13 @@ sample(t0), sample(t1) → 屏幕点 p0,p1
     game_dt = dt_wall * warp_rate
     subdivide game_dt into ≤ max_substep (e.g. 0.05–1 s)
     for each substep:
-      attitude.step(substep)              # 姿态在 Rust
-      pc_sim_set_thrust(nose, throttle)   # 平移内核
-      pc_sim_step(t + substep)            # C 内核
+      resolve_ass_target()                 # A.S.S. 瞬时方向 / 节点方向；RCS 轴
+      pc_sim_set_thrust(thrust_dir, throttle*T/m)
+      pc_sim_set_aux_accel(rcs_accel)      # RCS 平移微调
+      pc_sim_step(t + substep)             # C 内核
     publish snapshot
   ```
-- 点火/对齐/低空：warp 强制 1×；coast 可用高 warp。
+- 点火/低空：warp 强制 1×；coast 可用高 warp。点火中切换 A.S.S. 方向不需要降 warp（本来就在 1×），下一子步生效。
 - 高 warp 的 game_dt 很大：coast 用固定步长（10 s 量级）的积分器；C 内核当前自适应 RK45，可在 warp 时用 `h_max`/固定步长模式降低开销（实现时加 `pc_sim_step_fixed` 或在 cfg 限定 h_max）。
 - 事件（impact/overheat/dv reached）在 substep 内处理；导致状态改变时立即发布快照并通知预测 re-anchor。
 

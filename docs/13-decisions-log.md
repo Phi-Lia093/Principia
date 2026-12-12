@@ -279,11 +279,11 @@
 
 - **日期**：2026-12-12
 - **状态**：✅ 已采纳（M5.7 设计依据，设计见 [docs/20](20-gameplay-loop.md)）
-- **循环**：PLAN（建/改节点、看预测）→ WARP/ALIGN（warp to node，A.S.S. 指向）→ IGNITION/BURN（实时有限燃烧、节流、真实姿态推力）→ CUTOFF（核对轨道）→ 继续规划；支持无节点盲点火。
+- **循环**：PLAN（建/改节点、看预测）→ WARP（warp to node，到点火窗口）→ IGNITION/BURN（A.S.S. 选推力方向、实时有限燃烧、节流）→ CUTOFF（核对轨道）→ 继续规划；支持无节点盲点火。
 - **节点**：中心时刻 + 有限燃烧时长/点火时刻；Prograde/Normal/Radial 与精确 T/N/B 双视图；可拖拽/增删/复制；`Warp to node`、`Execute node`（AUTO BURN）、`A.S.S. NODE`。
-- **飞行模型 v2.0**：C 内核保持 6-DOF 平移；Rust 四元数姿态 + 对角 MOI + 反作用轮/RCS 力矩；推力沿鼻锥；恒定质量/无限燃料（旧游戏同样；燃料 v2.1 可选）；有限燃烧居中；燃烧/对齐 1×（或物理 warp ≤2×）。
-- **A.S.S.**：v2 扩展，参考 MechJeb Smart A.S.S. + 旧游戏 7 方向；目标 PRO/ RETRO/ NORMAL±/ RADIAL±/ NODE/ TARGET/ ADV；详见 [docs/21](21-ass-attitude-flight.md)。
-- **后果**：v2 的"可玩性"从节点/预测提升为完整飞行循环；不改变 M1/M5 黄金路径（姿态关闭）。
+- **飞行模型 v2.0（用户最终确认）**：**无姿态动力学**；C 内核保持 6-DOF 平移；A.S.S. 只选择推力矢量，切换瞬时生效，点火中也可立即改变；推力沿当前 A.S.S. 方向；恒定质量/无限燃料；有限燃烧居中；主引擎/RCS 互斥（R 切换），RCS 只做当前坐标系 3 轴 6 向平移微调（非船体姿态）；**不做 navball**；燃烧 1×。
+- **A.S.S.**：v2 扩展，参考 MechJeb Smart A.S.S. 的**面板交互/目标模式**（不采用姿态控制律）+ 旧项目 7 方向；目标 PRO/ RETRO/ NORMAL±/ RADIAL±/ NODE/ TARGET/ ADV；详见 [docs/21](21-ass-attitude-flight.md)。
+- **后果**：v2 的"可玩性"从节点/预测提升为完整飞行循环；M1/M5 黄金路径不变（无姿态状态）。
 
 ### D029 · 实时轨迹/预测管线（推翻旧的全量重算）
 
@@ -299,13 +299,14 @@
 - **依据**：真 Principia 的 `DiscreteTrajectory` + `PlotMethod4` + `RecurringThread` 单槽 + 预算/缓存机制（见 [pipeline notes](research/principia-pipeline-notes.md)）；旧 v2 的卡顿/折角根因见 [docs/19](19-trail-smoothness.md)。
 - **后果**：同时解决轨迹平滑与加速卡顿；实现成本高于"只加 Catmull-Rom"，但避免后续返工。
 
-### D030 · A.S.S. 参考与保留
+### D030 · A.S.S. 参考与保留（推力矢量，不是姿态）
 
 - **日期**：2026-12-12
-- **状态**：✅ 已采纳（M5.7）
-- **决定**：真 Principia 不负责任姿态控制；v2 必须自建 A.S.S.，参考 **MechJeb2 Smart A.S.S.** 的 UI/模式/控制律，以及旧游戏 A.S.S. 的 7 方向。保留 A.S.S./AUTO BURN/RCS/手动油门作为 v2 核心玩法（不再是"低成本可砍"）。
-- **实现**：只保留一套 BetterController 风格级联（删掉 MechJeb 的 4 套控制器），用显式四元数/力矩；RCS 提供姿态力矩（旧游戏 RCS 仅平移，需升级）。
-- **后果**：A.S.S. 进入 M5.7 必修；武器/多船等仍不在范围。
+- **状态**：✅ 已采纳（M5.7，按用户最终约束修订）
+- **决定**：真 Principia 不负责任姿态控制；v2 自建 A.S.S.，但它只是**推力矢量选择器**：点击/快捷键把主引擎推力方向瞬间设为目标方向，无 q/ω/力矩/对齐/误差；点火中切换也立即生效。参考 **MechJeb Smart A.S.S.** 的面板布局/目标模式（删掉其姿态控制律/4 套控制器）和旧项目 7 方向。
+- **RCS（用户最终约束）**：RCS 不改变姿态，只做手动平移微调；WASD+Shift/Ctrl 六向，轴**永远等于当前导航 frame**（默认局部轨道系 prograde/normal/radial；切到 ECI/ECEF 等时轴随之切换），**不是船体姿态**；主引擎/RCS 互斥模式。
+- **navball（用户最终约束）**：**不做**；方向按钮/当前矢量读数只在 A.S.S. 面板内。
+- **后果**：A.S.S./AUTO BURN/RCS/手动油门进入 M5.7 必修；武器/多船等仍不在范围。
 
 ---
 
@@ -316,7 +317,7 @@
 | IAS15 或辛积分器 | 延后 v2.1，先 DP5 + 严格测试 | 出现长期/高精度需求 |
 | AUTO BURN | **改为 M5.7 核心**（D028），不再延后 | 飞行模型稳定后 |
 | 机动优化器 | 延后 v2.1（旧 `planopt` 不复用） | 玩法明确后 |
-| RCS/姿态 | **M5.7 核心**（D030）；RCS 姿态力矩 | M5.7 |
+| RCS 平移 | **M5.7 核心**（D030）；六向平移微调，不做姿态力矩 | M5.7 |
 | 有限燃料/Isp/质量流 | 延后 v2.1；v2.0 恒定质量/无限燃料 | 需要资源玩法时 |
 | 多船/目标船/对接 | 延后 v2.1；v2 单船 | 玩法扩展 |
 | 发布包是否含纹理/SPK | 纹理倾向打包；SPK 单独下载 + SHA256 manifest | 资产许可确认后 |
@@ -334,8 +335,8 @@
 - **已完成（M4/M5）**：见 [docs/17](17-m4-m5-report.md)：astro/渲染/HUD、飞行计划/居中燃烧/预测 worker/节点；预测↔live ≤515 m；~126 fps；M1 黄金通过。
 - **本轮（2026-12-12）新增**：
   - clone MechJeb2 @ `2863190`；真 Principia @ `6fbcaa9`。
-  - [20 玩法循环](20-gameplay-loop.md)：PLAN→WARP→ALIGN→BURN→CUTOFF 循环、节点编辑、盲点火、A.S.S.、控制/时间规则、HUD 布局。
-  - [21 A.S.S./飞行模型](21-ass-attitude-flight.md)：面板/模式/目标公式、BetterController 级联、四元数姿态、力矩分配、有限燃烧、AUTO BURN 状态机、节流律、测试。
+  - [20 玩法循环](20-gameplay-loop.md)：PLAN→WARP→IGNITION→BURN→CUTOFF 循环、节点编辑、盲点火、A.S.S. 推力矢量、主引擎/RCS、控制/时间规则、HUD 布局（无 navball）。
+  - [21 A.S.S./飞行模型](21-ass-attitude-flight.md)：A.S.S. 推力矢量/目标公式、瞬时切换、主引擎有限燃烧、AUTO BURN、RCS 六向平移、测试（无姿态动力学/navball）。
   - [22 实时轨迹/预测管线](22-realtime-trajectory-pipeline.md)：C¹ Hermite + 屏幕空间自适应重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火；推翻旧全量重算。
   - 计划插入 M5.6（实时管线，下一轮第一优先）/M5.7（A.S.S./玩法）；D028–D030。
   - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
@@ -347,9 +348,9 @@
    - a 曲线/Hermite/降采样；b 屏幕自适应采样；c 异步单槽预测；d 计划增量；e sim 线程/warp；f app 接线/替换现有 worker+trail。
    - 先做可复现的几何/性能测试，再替换实现；同时覆盖 ECI/ECEF/HCI、90 天、warp、点火。
 2. **M5.7 飞行模型/A.S.S./玩法（docs/20/21）**：
-   - a Rust 姿态/控制器；b 引擎/有限燃烧/AUTO BURN；c A.S.S. 窗口/navball/HUD；d 节点执行/warp/存档；e 玩法验收。
-   - C 内核保持 6-DOF；姿态在 Rust；推力每子步沿鼻锥调用 `pc_sim_set_thrust`；M1/M5 黄金关闭姿态路径不变。
-3. **M5.5 UI/HUD 1:1**：在 M5.7 数据/面板稳定后接入真 Principia 窗口/文案/单位；A.S.S./navball 作为 v2 extension 保留。
+   - a A.S.S. 推力矢量/目标解析；b 主引擎/有限燃烧/AUTO BURN；c RCS 六向平移/模式；d A.S.S. 窗口/HUD/节点执行/warp/存档；e 玩法验收。
+   - C 内核保持 6-DOF；无姿态状态；每子步按 A.S.S. 方向调用 `pc_sim_set_thrust`，RCS 作为附加加速度；M1/M5 黄金不变。
+3. **M5.5 UI/HUD 1:1**：在 M5.7 数据/面板稳定后接入真 Principia 窗口/文案/单位；A.S.S. 面板作为 v2 extension 保留；不做 navball。
 4. 之后 M6（存档/世界管理/打包）、M7（清理/tag）。
 5. 任何旧设计（固定 600 s 预测、原始折线、整段重算、纯 UI 油门）如与新设计冲突，以 docs/22/21 为准。
 

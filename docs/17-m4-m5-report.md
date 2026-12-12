@@ -79,7 +79,7 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 | 预测 worker | ✅ 后台线程、90 天 600 s 采样 |
 | 轨迹缓存滑窗 | ⚠️ history 4096 点上限；预测整段重算，未滑窗 |
 | 参考系/Ap-Pe/AN-DN | ✅ 参考系变换 + 轨道要素 HUD |
-| A.S.S. 姿态 | ❌ 未实现（D024） |
+| A.S.S./主引擎/RCS | ❌ M4/M5 未接物理；M5.7 实现（无姿态、RCS 平移） |
 | 手动油门 + RCS | ⚠️ 油门顺行加速可用；RCS 开关未接物理 |
 | 发射→LEO | ⚠️ 起点为 LEO；无地面发射上升段 |
 
@@ -103,7 +103,7 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 - 存档：多存档点/自动 `latest`/F5-F9；接入现有 Saves UI；预测/计划状态从存档恢复。
 - 世界管理/打包：`xtask package`、release zip、资产/文档。
 - 全功能 e2e + 手动清单（30 分钟飞行、存档往返、语言切换）。
-- 可选的 M4/M5 增强：DDS 纹理、Ap/Pe 画布标记、RCS/A.S.S.、滑窗预测缓存、平滑 warp、截图自动比较。
+- 可选的 M4/M5 增强：DDS 纹理、Ap/Pe 画布标记；RCS/A.S.S. 已在 M5.7 设计（docs/21），不再算可选增强。
 
 ---
 
@@ -116,5 +116,5 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 ## 10. 玩法/实时管线设计追加（2026-12-12）
 
 - **M5.6 实时轨迹/预测管线**：[docs/22](22-realtime-trajectory-pipeline.md)（推翻旧 600 s 全量重算；C¹ Hermite + 屏幕自适应 + 异步单槽 + 缓存/裁剪 + 计划增量）。
-- **M5.7 A.S.S./飞行模型/玩法循环**：[docs/20](20-gameplay-loop.md)、[docs/21](21-ass-attitude-flight.md)（实时姿态 + 有限燃烧 + AUTO BURN + 盲点火 + navball）。
+- **M5.7 A.S.S./飞行模型/玩法循环**：[docs/20](20-gameplay-loop.md)、[docs/21](21-ass-attitude-flight.md)（**瞬时推力矢量、无姿态动力学/navball** + 主引擎/RCS + 有限燃烧 + AUTO BURN + 盲点火）。
 - 研究依据：`docs/research/principia-pipeline-notes.md`、`docs/research/mechjeb-ass-notes.md`、`docs/research/old-attitude-notes.md`。
