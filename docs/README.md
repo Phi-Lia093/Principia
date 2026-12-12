@@ -4,7 +4,7 @@
 > 依据：源码逐行阅读 + include/符号图 + 8 个 headless 测试实跑 + 自建基准（Windows 10 / MSYS2 UCRT64 / GCC 16.2）。**未修改任何源码**。
 
 > **当前方向（2026-12-09 起）**：项目已确认切换为**重置版 v2** —— **C11 物理内核 + Rust 外壳**、移除 SDL/ImGui/PRAAR、纯文本配置/存档（明文 zip）、winit+glutin+glow+egui、Fluent、只做单船。权威计划见 [12-reset-plan.md](12-reset-plan.md)，决策记录见 [13-decisions-log.md](13-decisions-log.md)。
-> **当前进度（2026-12-11）**：**M0–M5 已完成**；**UI/HUD 对照设计完成**；下一步 **M5.6 轨迹平滑（下一轮第一优先）**，随后 **M5.5 UI/HUD 1:1 实现**，再 M6/M7。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)。
+> **当前进度（2026-12-12）**：**M0–M5 已完成**；**M5.5/M5.6/M5.7 设计完成**；下一步 **M5.6 实时轨迹/预测管线（下一轮第一优先）**，随后 **M5.7 A.S.S./玩法**、**M5.5 UI/HUD 1:1**，再 M6/M7。验收报告：[14 M1](14-m1-report.md)、[15 M2](15-m2-report.md)、[16 M3](16-m3-report.md)、[17 M4/M5](17-m4-m5-report.md)；设计：[18 UI](18-ui-hud-principia-parity.md)、[19 平滑](19-trail-smoothness.md)、[20 玩法](20-gameplay-loop.md)、[21 A.S.S.](21-ass-attitude-flight.md)、[22 实时管线](22-realtime-trajectory-pipeline.md)。
 > `00–11` 是**旧实现的事实分析**（继续作为参考）；其中 `09` 的“渐进式改造”方向已被 `12` 取代。
 
 ---
@@ -37,13 +37,16 @@
 | 10 | [核心积分器决策](10-integrator-decision.md) | 分层决策、实测性能/精度、选项矩阵、C 硬化清单、Rust 重写条件 | 技术决策 |
 | 11 | [本机验证记录](11-environment-and-verification.md) | 安装了什麼、命令、测试/构建/基准原始结果、未验证项、复现清单 | 复现/CI |
 | 12 | [**重置版计划**](12-reset-plan.md) | **v2 权威计划**：决策摘要、删除清单、C11 内核/FFI、纯文本数据、winit+glow+egui、M0–M7、验收与风险 | 所有人（按此执行） |
-| 13 | [决策日志](13-decisions-log.md) | D001–D027、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
+| 13 | [决策日志](13-decisions-log.md) | D001–D030、未决项、当前状态、下次会话起点、文档约定 | 长期维护/接手 |
 | 14 | [M1 验收报告](14-m1-report.md) | C11 内核 + FFI 的交付物、复现命令、黄金/性能实测、偏差与 M2 交接 | 阶段验收 |
 | 15 | [M2 验收报告](15-m2-report.md) | v2 schema/存档/Fluent/`sim` 装载的交付物、基准、测试与 M3 交接 | 阶段验收 |
 | 16 | [M3 验收报告](16-m3-report.md) | 窗口/UI 骨架、设置/热键/语言、世界管理、真实 GL 截图基准与 M4 交接 | 阶段验收 |
 | 17 | [M4/M5 验收报告](17-m4-m5-report.md) | 3D 渲染/HUD、astro 参考系、飞行/预测/节点、性能与 M6 交接 | 阶段验收 |
 | 18 | [游戏内 UI/HUD 真 Principia 对照](18-ui-hud-principia-parity.md) | 9 窗口/控件/文案/单位/交互、旧 vs 真 vs v2 差距、v2 1:1 目标与 M5.5 子阶段 | UI 设计依据 |
-| 19 | [轨道/预测线平滑设计](19-trail-smoothness.md) | 长直线/折角根因、自适应 Hermite 方案、验收阈值；M5.6 下一轮实现 | 渲染设计 |
+| 19 | [轨道/预测线平滑（早期分析）](19-trail-smoothness.md) | 长直线/折角根因、自适应 Hermite 方案、验收阈值；由 22 扩展 | 渲染分析 |
+| 20 | [游戏玩法循环与 HUD](20-gameplay-loop.md) | PLAN→WARP→ALIGN→BURN→CUTOFF、节点编辑、盲点火、控制/时间规则、HUD 布局 | 玩法设计 |
+| 21 | [A.S.S./姿态/点火设计](21-ass-attitude-flight.md) | MechJeb/旧游戏对照、A.S.S. 面板/目标公式、姿态级联、有限燃烧、AUTO BURN、测试 | 飞行设计 |
+| 22 | [实时轨迹/预测管线](22-realtime-trajectory-pipeline.md) | C¹ Hermite + 屏幕空间重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火 | 渲染/架构 |
 
 ### 推荐阅读路径
 
@@ -80,7 +83,7 @@ data/ assets/                              3.35 GiB SPK + 241 MiB DDS（gitignor
 
 ## 已知缺口 / 后续可做
 
-1. **v2 下一步（M5.6 → M5.5 → M6）**：见 [13 决策日志](13-decisions-log.md) §4——先轨迹平滑（[19](19-trail-smoothness.md)），再 UI/HUD 1:1（[18](18-ui-hud-principia-parity.md)），最后存档/打包。
+1. **v2 下一步（M5.6 → M5.7 → M5.5 → M6）**：见 [13 决策日志](13-decisions-log.md) §4——先实时轨迹/预测管线（[22](22-realtime-trajectory-pipeline.md)），再 A.S.S./玩法（[20](20-gameplay-loop.md)/[21](21-ass-attitude-flight.md)），再 UI/HUD 1:1（[18](18-ui-hud-principia-parity.md)），最后存档/打包。
 2. **M3 已完成**：winit/glutin/glow/egui 外壳、6 屏幕、设置/热键/语言、世界管理；真实 GL 截图基准 `tests/golden/screenshots/m3_*.png`。
 3. **M2 已完成**：v2 数据 schema、ZIP 存档 + JSONL 历史、Fluent、`xtask`、`sim` 装载；33/33 天体逐位一致。
 4. **M1 已完成**：C11 单船内核 + Rust FFI；黄金 6/6、能量 1.62e-4、同机性能与 v1 持平（[14](14-m1-report.md)）。

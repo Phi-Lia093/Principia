@@ -255,24 +255,57 @@
 - **范围**：MainWindow、FlightPlanner、BurnEditor、Current/Planned OrbitAnalyser、ReferenceFrameSelector、地图/HUD 轨迹与 markers、窗口框架/交互；KSP 主菜单/设置/安装对话框不在此列。
 - **后果**：v2 现有 6 个旧式面板/HUD 需要按 [docs/18](18-ui-hud-principia-parity.md) 重构为真 Principia 的 9 窗口体系（KSP 专属部分替换为等价物）。
 
-### D026 · 插入 M5.5（UI/HUD 1:1）与 M5.6（轨迹平滑）
+### D026 · 插入 M5.5（UI/HUD 1:1）、M5.6（轨迹/预测管线）与 M5.7（A.S.S./玩法）
 
 - **日期**：2026-12-11
 - **状态**：✅ 已采纳
 - **决定**：在 M5 与原 M6 之间插入两个里程碑：
-  - **M5.6 轨道/预测线平滑**：用户明确“下一轮再做”，作为下一轮第一优先；详见 [docs/19](19-trail-smoothness.md)。
+  - **M5.6 实时轨迹/预测管线**：用户明确“下一轮再做”，作为下一轮第一优先；详见 [docs/19](19-trail-smoothness.md)（早期）与 [docs/22](22-realtime-trajectory-pipeline.md)（最终）。
+  - **M5.7 飞行模型/A.S.S./玩法循环**：节点→warp→A.S.S.→实时点火→轨道调整；详见 [docs/20](20-gameplay-loop.md)、[docs/21](21-ass-attitude-flight.md)。
   - **M5.5 游戏内 UI/HUD 1:1**：本轮完成设计文档，下一阶段按 a–f 子阶段实现；详见 [docs/18](18-ui-hud-principia-parity.md)。
 - **理由**：当前 v2 已经“像可玩的”，但 HUD/UI 风格与真 Principia 差距大（缺 node editor 配置、prediction length、orbit element compute 等）；轨迹长直线/折角影响可玩性。两者优先于存档/打包。
 - **保留的 v2 差异**：warp-to PE/AP/AN/DN/NODE、A.S.S.、AUTO BURN、HUD 遥测可作为 v2 extension 保留，但不混入 1:1 窗口。
 
-### D027 · 轨迹平滑验收（下一轮实现）
+### D027 · 轨迹/预测管线验收（下一轮实现；由 D029/docs22 扩展）
 
 - **日期**：2026-12-11
-- **状态**：✅ 已采纳（M5.6 验收口径）
+- **状态**：✅ 已采纳；验收口径由 D029/docs/22 扩展
 - **要求**：任意 frame/缩放/轨迹长度下，屏幕空间弦高 ≤0.35 px、无 >12 px 长段、C1 连续；不得有可见精度切换；性能不回归。
 - **原因**：当前预测 600 s 采样 + renderer 原始折线（无 Catmull-Rom/Hermite）导致 LEO 每圈 ~9 点；旧游戏 renderer 曾用 Catmull-Rom 细分（`src/render/render.c:144-287`），v2 移植时缺失。
 - **方案**：sim 自适应采样（按中心体角速率/曲率，history 带速度）+ renderer 屏幕空间自适应 cubic Hermite + 细分后抽稀；per-sample frame 变换（已在 M4/M5 修复）。
 - **后果**：具体算法、测试与备选见 [docs/19](19-trail-smoothness.md)。
+
+### D028 · 玩法循环与飞行模型基线
+
+- **日期**：2026-12-12
+- **状态**：✅ 已采纳（M5.7 设计依据，设计见 [docs/20](20-gameplay-loop.md)）
+- **循环**：PLAN（建/改节点、看预测）→ WARP/ALIGN（warp to node，A.S.S. 指向）→ IGNITION/BURN（实时有限燃烧、节流、真实姿态推力）→ CUTOFF（核对轨道）→ 继续规划；支持无节点盲点火。
+- **节点**：中心时刻 + 有限燃烧时长/点火时刻；Prograde/Normal/Radial 与精确 T/N/B 双视图；可拖拽/增删/复制；`Warp to node`、`Execute node`（AUTO BURN）、`A.S.S. NODE`。
+- **飞行模型 v2.0**：C 内核保持 6-DOF 平移；Rust 四元数姿态 + 对角 MOI + 反作用轮/RCS 力矩；推力沿鼻锥；恒定质量/无限燃料（旧游戏同样；燃料 v2.1 可选）；有限燃烧居中；燃烧/对齐 1×（或物理 warp ≤2×）。
+- **A.S.S.**：v2 扩展，参考 MechJeb Smart A.S.S. + 旧游戏 7 方向；目标 PRO/ RETRO/ NORMAL±/ RADIAL±/ NODE/ TARGET/ ADV；详见 [docs/21](21-ass-attitude-flight.md)。
+- **后果**：v2 的"可玩性"从节点/预测提升为完整飞行循环；不改变 M1/M5 黄金路径（姿态关闭）。
+
+### D029 · 实时轨迹/预测管线（推翻旧的全量重算）
+
+- **日期**：2026-12-12
+- **状态**：✅ 已采纳（M5.6 设计依据，设计见 [docs/22](22-realtime-trajectory-pipeline.md)）
+- **决定**：放弃"每 2 s 在后台整段重算 90 天 + 原始折线绘制"的旧方案，改为：
+  - sim 线程固定步 + 双缓冲快照；
+  - 预测 worker 单槽输入/输出、≤50 Hz、预算式、可取消；
+  - 轨迹用 C¹ cubic Hermite（位置+速度，误差有界）分段存储；
+  - 渲染每帧只做屏幕空间自适应重采样（角误差 ≈1 arcmin / 0.35 px，顶点 ≤10k）；
+  - 新预测未就绪时复用旧曲线并裁剪到当前时间；
+  - 计划编辑只重算受影响后缀；warp 不重算预测；点火期间短 horizon 异步更新。
+- **依据**：真 Principia 的 `DiscreteTrajectory` + `PlotMethod4` + `RecurringThread` 单槽 + 预算/缓存机制（见 [pipeline notes](research/principia-pipeline-notes.md)）；旧 v2 的卡顿/折角根因见 [docs/19](19-trail-smoothness.md)。
+- **后果**：同时解决轨迹平滑与加速卡顿；实现成本高于"只加 Catmull-Rom"，但避免后续返工。
+
+### D030 · A.S.S. 参考与保留
+
+- **日期**：2026-12-12
+- **状态**：✅ 已采纳（M5.7）
+- **决定**：真 Principia 不负责任姿态控制；v2 必须自建 A.S.S.，参考 **MechJeb2 Smart A.S.S.** 的 UI/模式/控制律，以及旧游戏 A.S.S. 的 7 方向。保留 A.S.S./AUTO BURN/RCS/手动油门作为 v2 核心玩法（不再是"低成本可砍"）。
+- **实现**：只保留一套 BetterController 风格级联（删掉 MechJeb 的 4 套控制器），用显式四元数/力矩；RCS 提供姿态力矩（旧游戏 RCS 仅平移，需升级）。
+- **后果**：A.S.S. 进入 M5.7 必修；武器/多船等仍不在范围。
 
 ---
 
@@ -281,9 +314,11 @@
 | 项 | 结论 | 触发/负责人 |
 |---|---|---|
 | IAS15 或辛积分器 | 延后 v2.1，先 DP5 + 严格测试 | 出现长期/高精度需求 |
-| AUTO BURN | 延后 v2.1 | v2 核心飞行稳定后 |
+| AUTO BURN | **改为 M5.7 核心**（D028），不再延后 | 飞行模型稳定后 |
 | 机动优化器 | 延后 v2.1（旧 `planopt` 不复用） | 玩法明确后 |
-| RCS | v1 保留（低成本）；若拖期砍到 v2.1 | M5 进度 |
+| RCS/姿态 | **M5.7 核心**（D030）；RCS 姿态力矩 | M5.7 |
+| 有限燃料/Isp/质量流 | 延后 v2.1；v2.0 恒定质量/无限燃料 | 需要资源玩法时 |
+| 多船/目标船/对接 | 延后 v2.1；v2 单船 | 玩法扩展 |
 | 发布包是否含纹理/SPK | 纹理倾向打包；SPK 单独下载 + SHA256 manifest | 资产许可确认后 |
 | 资产许可（DDS/字体/内核） | **未确认**，M0 建清单 | 发布前必须解决 |
 | 旧 `data/*.bsp` 的 10 个内核来源/校验 | 仅 de440s 有公开 URL | M2 前补齐 |
@@ -294,31 +329,29 @@
 
 ## 3. 当前状态（每次会话更新）
 
-- **日期**：2026-12-11
-- **阶段**：**M4/M5 已完成**；**M5.5 UI/HUD 对照设计已完成（本轮）**；下一步 **M5.6 轨迹平滑（下一轮第一优先）**，随后 M5.5a–f，再 M6/M7。
+- **日期**：2026-12-12
+- **阶段**：**M0–M5 已完成**；**M5.5 UI 对照 / M5.6 实时管线 / M5.7 玩法与 A.S.S. 设计已完成（本轮）**；下一步 **M5.6 实现（下一轮第一优先）**，随后 M5.7、M5.5，再 M6/M7。
 - **已完成（M4/M5）**：见 [docs/17](17-m4-m5-report.md)：astro/渲染/HUD、飞行计划/居中燃烧/预测 worker/节点；预测↔live ≤515 m；~126 fps；M1 黄金通过。
-- **本轮（2026-12-11）新增**：
-  - clone 真 Principia @ `6fbcaa9`；逐控件分析真 UI（402 行 notes）与旧游戏 UI（919 行 notes）。
-  - 新增 [18 UI/HUD 1:1 对照与目标](18-ui-hud-principia-parity.md)：9 窗口体系、逐窗口布局/控件/文案/单位/交互、旧 vs 真 vs v2 差距矩阵、KSP 专属项 → v2 等价物、M5.5 a–f 子阶段。
-  - 新增 [19 轨迹平滑设计](19-trail-smoothness.md)：根因（采样 600 s、renderer 无插值、history 无速度、frame 基底错配已修）、方案（自适应采样 + 屏幕空间 Hermite）、验收阈值。
-  - 计划插入 M5.5/M5.6；D025–D027。
-- **未开始**：M5.6（下一轮第一优先）、M5.5（设计已就绪）、M6（存档/打包）、M7。
+- **本轮（2026-12-12）新增**：
+  - clone MechJeb2 @ `2863190`；真 Principia @ `6fbcaa9`。
+  - [20 玩法循环](20-gameplay-loop.md)：PLAN→WARP→ALIGN→BURN→CUTOFF 循环、节点编辑、盲点火、A.S.S.、控制/时间规则、HUD 布局。
+  - [21 A.S.S./飞行模型](21-ass-attitude-flight.md)：面板/模式/目标公式、BetterController 级联、四元数姿态、力矩分配、有限燃烧、AUTO BURN 状态机、节流律、测试。
+  - [22 实时轨迹/预测管线](22-realtime-trajectory-pipeline.md)：C¹ Hermite + 屏幕空间自适应重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火；推翻旧全量重算。
+  - 计划插入 M5.6（实时管线，下一轮第一优先）/M5.7（A.S.S./玩法）；D028–D030。
+  - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
+- **未开始**：M5.6、M5.7、M5.5（实现）、M6、M7。
 
 ## 4. 下一步（下个会话从这里开始）
 
-1. **M5.6 轨迹平滑（下一轮第一优先）**：
-   - history 增加速度样本；prediction 自适应采样（角速率/曲率；LEO 目标 ~1–2°/段）；
-   - renderer `TrailPoint` + 屏幕空间自适应 cubic Hermite（弦高 0.35 px、段长 12 px、C1）；frame-space 轨迹/速度；
-   - 多缩放/多 frame/性能/截图测试；更新 docs/19/13/17。
-2. **M5.5 UI/HUD 1:1**：按 [docs/18](18-ui-hud-principia-parity.md) §6：
-   - a 窗口框架 + Main（history/tolerance+steps/target/declutter）；
-   - b FlightPlan/BurnEditor（多计划 A–J、plan length、per-plan steps/tolerance、状态语法、frame/actuator/spherical/time base/±rev/optimize）；
-   - c OrbitAnalyser（intervals/graphs/recurrence/groundtrack/warnings）；
-   - d FrameSelector（树/pin/focus/target/plottable interval）；
-   - e 地图/HUD markers/captions/declutter/轨迹样式；
-   - f DifferentialSlider/排版/单位/本地化/交互打磨。
-3. 之后回到 M6（存档/世界管理/打包）。
-4. 保持 KSP 专属项有 §4.7 等价物；旧游戏差异功能归入 v2 extensions。
+1. **M5.6 实时轨迹/预测管线（下一轮第一优先，docs/22）**：
+   - a 曲线/Hermite/降采样；b 屏幕自适应采样；c 异步单槽预测；d 计划增量；e sim 线程/warp；f app 接线/替换现有 worker+trail。
+   - 先做可复现的几何/性能测试，再替换实现；同时覆盖 ECI/ECEF/HCI、90 天、warp、点火。
+2. **M5.7 飞行模型/A.S.S./玩法（docs/20/21）**：
+   - a Rust 姿态/控制器；b 引擎/有限燃烧/AUTO BURN；c A.S.S. 窗口/navball/HUD；d 节点执行/warp/存档；e 玩法验收。
+   - C 内核保持 6-DOF；姿态在 Rust；推力每子步沿鼻锥调用 `pc_sim_set_thrust`；M1/M5 黄金关闭姿态路径不变。
+3. **M5.5 UI/HUD 1:1**：在 M5.7 数据/面板稳定后接入真 Principia 窗口/文案/单位；A.S.S./navball 作为 v2 extension 保留。
+4. 之后 M6（存档/世界管理/打包）、M7（清理/tag）。
+5. 任何旧设计（固定 600 s 预测、原始折线、整段重算、纯 UI 油门）如与新设计冲突，以 docs/22/21 为准。
 
 ---
 
@@ -333,3 +366,4 @@
 | 2026-12-11 | **M3 完成**：winit/glutin/glow/egui 窗口外壳、6 屏幕、设置/热键/语言、世界管理、真实 GL 截图基准；新增 D021（UI 架构与截图入口）。 |
 | 2026-12-11 | **M4/M5 完成**：astro 轨道/参考系、glow 3D 渲染 + HUD、飞行计划/居中燃烧/预测 worker/节点/预测 UI；真实 GL 截图与 168 fps 基准；新增 D022（预测验收）、D023（参考系）、D024（M4/M5 偏差）。 |
 | 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |
+| 2026-12-12 | **玩法/管线设计**：clone MechJeb2 `2863190`；分析真 Principia 预测管线、MechJeb A.S.S./姿态/节点执行、旧游戏姿态；新增 docs/20 玩法循环、docs/21 A.S.S./飞行模型、docs/22 实时轨迹管线；计划插入 M5.7；D028–D030。 |
