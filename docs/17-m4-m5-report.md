@@ -127,3 +127,12 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 - **warp 帧预算**：每帧 ≤4 ms、≤64 个 ≤50 000 s 积分片，剩余进入 backlog；最高 warp 600 帧约 86 fps（含启动/预测）；极端 warp 暂停长预测刷新并把显示点抽稀到 ≤4096，无 >1 帧 hitch。
 - **截图**：`tests/golden/screenshots/m56_zoom.png`（2e7 m ECI）。
 - **剩余**：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO（docs/22 §13）。
+## 12. M5.7 A.S.S./主引擎/RCS（2026-12-12 实现）
+
+- `sim::steering`：A.S.S. 目标（PRO/RETRO/NORMAL±/RADIAL±/NODE/TARGET/CUSTOM）、主引擎/RCS 模式、RCS 六轴（LOCAL ORBITAL 或当前导航 frame）、目标解析/加速度。
+- `Flight.auto_execute`：app 关闭自动节点执行，改为玩家/AUTO BURN 显式控制。
+- App：主引擎推力沿 A.S.S. 方向瞬时切换（点火中亦可）、手动油门、RCS 六向平移（W/S/D/A/Shift/Ctrl）、`Warp to node`、`Execute node`（AUTO BURN）、节点执行一次。
+- UI：浮动 **A.S.S.** 面板（MAIN/RCS、目标网格、OFF/CLEAR、NODE、throttle、RCS 轴、AUTO 进度/倒计时、Execute node）；飞行计划增加 Execute node；HUD 显示方向/模式/AUTO；无 navball。
+- 测试：`sim` steering 3 个；app 手动 A.S.S./RCS、AUTO BURN 测试；全工作区测试/clippy 绿。
+- 截图：`m4_ingame.png`、`m5_burn.png`、`m57_burn.png`。
+- 剩余：M5.5 其余窗口、A.S.S. TARGET/ADVANCED UI、控制状态存档（M6）、AUTO BURN 精度/有限燃料。

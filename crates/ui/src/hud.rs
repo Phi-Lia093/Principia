@@ -111,32 +111,6 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
                     ui.end_row();
                 }
             });
-        ui.add_space(8.0);
-        if h.engine_accel > 0.0 {
-            ui.label(i18n.text("m4_throttle"));
-            let mut throttle = h.throttle;
-            if ui
-                .add(egui::Slider::new(&mut throttle, 0.0..=1.0).fixed_decimals(2))
-                .changed()
-            {
-                cmds.push(Command::SetThrottle(throttle));
-            }
-            ui.label(format!(
-                "{}: {:.2} {}",
-                i18n.text("m4_engine"),
-                h.engine_accel,
-                i18n.text("m4_mps")
-            ));
-            let mut rcs = h.rcs;
-            if ui.checkbox(&mut rcs, i18n.text("m4_rcs")).clicked() {
-                cmds.push(Command::ToggleRcs);
-            }
-            let mut follow = h.track_ship;
-            if ui.checkbox(&mut follow, i18n.text("m4_follow")).clicked() {
-                cmds.push(Command::ToggleTrackShip);
-            }
-        }
-
         let ui = &mut cols[1];
         ui.heading(i18n.text("m4_plan"));
         if h.nodes.is_empty() {
@@ -170,6 +144,9 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
                 }
                 if ui.button(i18n.text("m4_warp_to_node")).clicked() {
                     cmds.push(Command::WarpToNext);
+                }
+                if ui.button(i18n.text("m57_execute")).clicked() {
+                    cmds.push(Command::ExecuteNode);
                 }
             }
         });
@@ -223,6 +200,7 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
             }
         }
     });
+    draw_ass_window(ui.ctx(), &h, i18n, cmds);
     ui.separator();
     ui.horizontal(|ui| {
         if ui.button(i18n.text("m4_back_title")).clicked() {
@@ -233,6 +211,148 @@ pub fn draw_in_game(ui: &mut Ui, model: &mut UiModel, i18n: &I18n, cmds: &mut Ve
             ui.label(&h.status);
         }
     });
+}
+
+/// Floating A.S.S. panel.  No navball: this window is the complete thrust
+/// direction UI (M5.7/MechJeb-style target grid).
+fn draw_ass_window(
+    ctx: &egui::Context,
+    h: &crate::model::GameHud,
+    i18n: &I18n,
+    cmds: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n.text("m57_ass"))
+        .id(egui::Id::new("ass_window"))
+        .default_pos(egui::pos2(24.0, 540.0))
+        .default_width(300.0)
+        .resizable(true)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let main = h.engine_mode == crate::model::EngineModeView::Main;
+                if ui.selectable_label(main, i18n.text("m57_main")).clicked() && !main {
+                    cmds.push(Command::ToggleEngineMode);
+                }
+                if ui.selectable_label(!main, i18n.text("m57_rcs")).clicked() && main {
+                    cmds.push(Command::ToggleEngineMode);
+                }
+            });
+            ui.separator();
+            ui.label(format!(
+                "{}: {}",
+                i18n.text("m57_target"),
+                h.ass_target.label(i18n)
+            ));
+            let targets = [
+                (crate::model::AssTargetView::Prograde, "m57_prograde"),
+                (crate::model::AssTargetView::Retrograde, "m57_retrograde"),
+                (crate::model::AssTargetView::NormalPlus, "m57_normal_plus"),
+                (crate::model::AssTargetView::NormalMinus, "m57_normal_minus"),
+                (crate::model::AssTargetView::RadialPlus, "m57_radial_plus"),
+                (crate::model::AssTargetView::RadialMinus, "m57_radial_minus"),
+            ];
+            for pair in targets.chunks(2) {
+                ui.horizontal(|ui| {
+                    for (target, key) in pair {
+                        if ui
+                            .add_sized(
+                                [130.0, 24.0],
+                                egui::Button::new(i18n.text(key)).selected(h.ass_target == *target),
+                            )
+                            .clicked()
+                        {
+                            cmds.push(Command::SetAssTarget(*target));
+                        }
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add_sized(
+                        [130.0, 24.0],
+                        egui::Button::new(i18n.text("m57_node"))
+                            .selected(h.ass_target == crate::model::AssTargetView::Node),
+                    )
+                    .clicked()
+                {
+                    cmds.push(Command::SetAssTarget(crate::model::AssTargetView::Node));
+                }
+                if ui
+                    .add_sized(
+                        [130.0, 24.0],
+                        egui::Button::new(i18n.text("m57_off"))
+                            .selected(h.ass_target == crate::model::AssTargetView::Off),
+                    )
+                    .clicked()
+                {
+                    cmds.push(Command::SetAssTarget(crate::model::AssTargetView::Off));
+                }
+            });
+            if h.ass_dir_valid {
+                ui.label(format!(
+                    "({:+.2}, {:+.2}, {:+.2})",
+                    h.ass_dir[0], h.ass_dir[1], h.ass_dir[2]
+                ));
+            } else {
+                ui.label(i18n.text("m57_no_direction"));
+            }
+            ui.separator();
+            if h.engine_mode == crate::model::EngineModeView::Main {
+                ui.label(i18n.text("m4_throttle"));
+                let mut throttle = h.throttle;
+                if ui
+                    .add(egui::Slider::new(&mut throttle, 0.0..=1.0).fixed_decimals(2))
+                    .changed()
+                {
+                    cmds.push(Command::SetThrottle(throttle));
+                }
+                if h.auto_burn {
+                    ui.label(format!(
+                        "{}: {:.0}%  {} {:.1} {}",
+                        i18n.text("m57_burn"),
+                        h.burn_progress * 100.0,
+                        i18n.text("m57_dv_left"),
+                        h.burn_dv_left,
+                        i18n.text("m4_mps")
+                    ));
+                    if h.ignition_in > 0.0 {
+                        ui.label(format!(
+                            "{}: T−{}",
+                            i18n.text("m57_ignition"),
+                            format_clock(h.ignition_in)
+                        ));
+                    }
+                }
+                if ui.button(i18n.text("m57_execute")).clicked() {
+                    cmds.push(Command::ExecuteNode);
+                }
+            } else {
+                ui.label(i18n.text("m57_rcs_axes"));
+                for (axis, label) in [
+                    (0usize, "W"),
+                    (1, "S"),
+                    (2, "D"),
+                    (3, "A"),
+                    (4, "Shift"),
+                    (5, "Ctrl"),
+                ] {
+                    let pressed = h.rcs_axes[axis];
+                    if ui.selectable_label(pressed, label).clicked() {
+                        cmds.push(Command::SetRcsAxis {
+                            axis,
+                            pressed: !pressed,
+                        });
+                    }
+                }
+                let mut display = h.rcs_frame_display;
+                if ui
+                    .checkbox(&mut display, i18n.text("m57_rcs_frame"))
+                    .clicked()
+                {
+                    cmds.push(Command::SetRcsFrameDisplay(display));
+                }
+                ui.label(&h.rcs_frame_name);
+            }
+        });
 }
 
 fn vector_mag(v: [f64; 3]) -> f64 {

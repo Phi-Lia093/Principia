@@ -263,3 +263,37 @@ fn rcs_basis(state, frame) -> [V3; 3];
 - 方向切换后 `dv_target`/AUTO 预算要处理，避免重复计算或方向反转后 dv_used 错误。
 - 鼠标点击 A.S.S. 按钮时不要被键盘 RCS 键卡住；窗口焦点/按键释放要清。
 - 高 warp 下 RCS 输入清空；主引擎燃烧固定 1×。
+
+---
+
+## 9. M5.7 实现记录（2026-12-12）
+
+**已实现（核心可玩闭环）**：
+
+- `crates/sim/src/steering.rs`：
+  - `EngineMode { Main, Rcs }`、`AssTarget { Off, Prograde, Retrograde, Normal±, Radial±, Node, Target(i32), Custom(V3) }`、`RcsFrame { LocalOrbital, DisplayFrame }`；
+  - `orbital_basis`（x=prograde, y=normal, z=radial）、`resolve_target`（实时 TNB/节点/目标）、`rcs_axes`（六轴，LOCAL 或当前导航 frame，绝不 body-relative）、`rcs_acceleration`；
+  - 3 个集成测试：目标方向、节点方向、RCS 轴正交/坐标基准。
+- `crates/sim/src/flight.rs`：新增 `Flight::auto_execute`；app 设为 false，节点不再自动执行，控制由 app 驱动（M5 测试仍默认 true）。
+- `crates/app/src/game.rs`：
+  - 主引擎推力 = A.S.S. 当前方向 × 油门；切换方向/油门下一物理步生效；点火中切换立即改推力方向；
+  - `R` 切换 MAIN/RCS；RCS 只用平移六向，`F_rcs/m`，不改变推力方向；
+  - `Warp to node` 目标 = 点火时刻（中心 − 半燃烧时长）；`Execute node` = AUTO BURN（warp→点火→节流→关机），节点执行一次；燃烧结束 re-anchor 预测；
+  - 手动油门 Z/X/滑块、A.S.S. 快捷键 1–7/0；键盘 RCS W/S/D/A/Shift/Ctrl；
+  - 新增手动 A.S.S./RCS 控制测试（推力方向瞬时切换、RCS 轴向）。
+- `crates/ui`：
+  - `AssTargetView`/`EngineModeView`、新命令、HUD 字段；
+  - 浮动 **A.S.S.** 面板（MAIN/RCS、目标网格、OFF/CLEAR、Node、throttle、RCS 六向、AUTO 进度/倒计时、Execute node）；
+  - 飞行计划增加 Execute node；HUD 显示 A.S.S. 当前方向/矢量、模式、AUTO 状态；
+  - **无 navball**（用户要求）。
+- 截图：`tests/golden/screenshots/m4_ingame.png`、`m5_burn.png`、`m57_burn.png`。
+
+**实测**：全工作区 debug/release 测试、clippy 通过；`auto_warp_executes_a_plan_node` 通过（dv_used≈100.4，t≈T+1802.6）；manual A.S.S./RCS 测试通过。
+
+**本轮仍缺（后续 M5.5/M6）**：
+
+- M5.5 其余 1:1 窗口：Main、独立 Flight plan 窗口（当前计划编辑在 HUD 右侧）、Orbit analysis、Frame selector 完整树/pin/focus、地图 marker 详情；
+- A.S.S. `TARGET/ADVANCED` 模式只有 sim 支持，UI 尚未暴露；
+- A.S.S./RCS 模式、油门/方向不随存档保存（M6）；
+- AUTO BURN 的节流 taper 与中心时刻仍有 ~2 s 级偏差，未做 spool/质量流；
+- 无 navball（设计如此，方向 UI 全在 A.S.S.）。

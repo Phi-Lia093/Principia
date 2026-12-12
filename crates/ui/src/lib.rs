@@ -17,8 +17,8 @@ mod model;
 
 pub use draw::draw;
 pub use model::{
-    Command, GameHud, NodeView, RebindSlot, RebindTarget, ScenarioInfo, Screen, UiModel,
-    WorldEntry, WorldInfo,
+    AssTargetView, Command, EngineModeView, GameHud, NodeView, RebindSlot, RebindTarget,
+    ScenarioInfo, Screen, UiModel, WorldEntry, WorldInfo,
 };
 
 /// Every UI string key used by this crate; checked by tests against en-US.ftl.
@@ -110,6 +110,25 @@ pub const UI_KEYS: &[&str] = &[
     "m4_km",
     "m4_mps",
     "m4_follow",
+    "m57_ass",
+    "m57_main",
+    "m57_rcs",
+    "m57_target",
+    "m57_off",
+    "m57_prograde",
+    "m57_retrograde",
+    "m57_normal_plus",
+    "m57_normal_minus",
+    "m57_radial_plus",
+    "m57_radial_minus",
+    "m57_node",
+    "m57_execute",
+    "m57_burn",
+    "m57_dv_left",
+    "m57_ignition",
+    "m57_rcs_axes",
+    "m57_rcs_frame",
+    "m57_no_direction",
 ];
 
 pub const CRATE: &str = "principia-ui";

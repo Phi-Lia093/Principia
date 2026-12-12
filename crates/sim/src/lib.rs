@@ -6,6 +6,7 @@
 pub mod flight;
 pub mod frames;
 pub mod prediction;
+pub mod steering;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

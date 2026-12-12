@@ -294,7 +294,7 @@ impl App {
             return;
         }
         if let Some(game) = self.game.as_mut() {
-            game.handle_command(&Command::WarpToNext);
+            game.handle_command(&Command::ExecuteNode);
             for _ in 0..20_000 {
                 game.advance(0.1);
                 if game.flight.plan.nodes.iter().any(|n| n.executed) {
@@ -489,7 +489,11 @@ impl App {
             | Command::WarpToNext
             | Command::SetFrame(_)
             | Command::SetThrottle(_)
-            | Command::ToggleRcs
+            | Command::ToggleEngineMode
+            | Command::SetAssTarget(_)
+            | Command::SetRcsAxis { .. }
+            | Command::SetRcsFrameDisplay(_)
+            | Command::ExecuteNode
             | Command::ToggleTrackShip => {}
         }
     }
@@ -597,6 +601,21 @@ fn ship_state_from_save(save: &SaveState) -> PcShipState {
     }
 }
 
+fn rcs_axis(key: &Key) -> Option<usize> {
+    match key {
+        Key::Character(s) => match s.to_ascii_lowercase().as_str() {
+            "w" => Some(0),
+            "s" => Some(1),
+            "d" => Some(2),
+            "a" => Some(3),
+            _ => None,
+        },
+        Key::Named(NamedKey::Shift) => Some(4),
+        Key::Named(NamedKey::Control) => Some(5),
+        _ => None,
+    }
+}
+
 fn key_name(key: &Key) -> Option<String> {
     match key {
         Key::Character(s) => {
@@ -699,6 +718,20 @@ impl ApplicationHandler for App {
             return;
         }
         if let WindowEvent::KeyboardInput { event: key, .. } = &event {
+            if self.model.screen == Screen::InGame && self.model.rebinding.is_none() {
+                if let Some(axis) = rcs_axis(&key.logical_key) {
+                    self.handle_command(
+                        event_loop,
+                        Command::SetRcsAxis {
+                            axis,
+                            pressed: key.state == ElementState::Pressed,
+                        },
+                    );
+                    if key.state == ElementState::Released {
+                        return;
+                    }
+                }
+            }
             if key.state == ElementState::Pressed {
                 if self.model.rebinding.is_some() {
                     if let Some(name) = key_name(&key.logical_key) {
@@ -716,6 +749,39 @@ impl ApplicationHandler for App {
                         Key::Character(s) if s == "." || s == ">" => Some(Command::WarpUp),
                         Key::Character(s) if s == "," || s == "<" => Some(Command::WarpDown),
                         Key::Character(s) if s.eq_ignore_ascii_case("n") => Some(Command::AddNode),
+                        Key::Character(s) if s.eq_ignore_ascii_case("r") => {
+                            Some(Command::ToggleEngineMode)
+                        }
+                        Key::Character(s) if s.eq_ignore_ascii_case("z") => {
+                            Some(Command::SetThrottle(1.0))
+                        }
+                        Key::Character(s) if s.eq_ignore_ascii_case("x") => {
+                            Some(Command::SetThrottle(0.0))
+                        }
+                        Key::Character(s) if s == "1" => {
+                            Some(Command::SetAssTarget(principia_ui::AssTargetView::Prograde))
+                        }
+                        Key::Character(s) if s == "2" => Some(Command::SetAssTarget(
+                            principia_ui::AssTargetView::Retrograde,
+                        )),
+                        Key::Character(s) if s == "3" => Some(Command::SetAssTarget(
+                            principia_ui::AssTargetView::NormalPlus,
+                        )),
+                        Key::Character(s) if s == "4" => Some(Command::SetAssTarget(
+                            principia_ui::AssTargetView::NormalMinus,
+                        )),
+                        Key::Character(s) if s == "5" => Some(Command::SetAssTarget(
+                            principia_ui::AssTargetView::RadialPlus,
+                        )),
+                        Key::Character(s) if s == "6" => Some(Command::SetAssTarget(
+                            principia_ui::AssTargetView::RadialMinus,
+                        )),
+                        Key::Character(s) if s == "7" => {
+                            Some(Command::SetAssTarget(principia_ui::AssTargetView::Node))
+                        }
+                        Key::Character(s) if s == "0" => {
+                            Some(Command::SetAssTarget(principia_ui::AssTargetView::Off))
+                        }
                         Key::Named(NamedKey::Delete) => self
                             .game
                             .as_ref()

@@ -8,10 +8,20 @@ use principia_core::{PC_EVENT_DV_REACHED, PC_EVENT_IMPACT, PC_EVENT_OVERHEAT};
 use principia_data::save::SaveState;
 use principia_sim::flight::{self, Flight, Plan, PlanNode, V3};
 use principia_sim::prediction::{Prediction, PredictionInput, PredictionWorker};
+use principia_sim::steering::{self, AssTarget, EngineMode, RcsFrame};
 use principia_sim::Simulation;
 use principia_ui::{GameHud, NodeView, UiModel};
 
 pub const HISTORY_CAP: usize = 4096;
+
+#[derive(Clone, Debug)]
+pub struct AutoBurn {
+    pub node_index: usize,
+    pub ignition_t: f64,
+    pub target_dv: f64,
+    pub start_dv: Option<f64>,
+    pub started: bool,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct HistorySample {
@@ -57,14 +67,32 @@ pub struct GameState {
     pub status: String,
     pub history_cap: usize,
     pub throttle: f64,
-    pub rcs: bool,
+    pub engine_mode: EngineMode,
+    pub ass_target: AssTarget,
+    pub rcs_frame: RcsFrame,
+    pub rcs_keys: [bool; 6],
+    pub auto_burn: Option<AutoBurn>,
+    pub thrust_dir: Option<V3>,
+    /// Last RCS-mode feedback / selected A.S.S. label.
+    pub last_action: String,
 }
 
 impl GameState {
     pub fn new(sim: Simulation, plan: Plan) -> Self {
+        Self::new_inner(sim, plan, true)
+    }
+
+    #[cfg(test)]
+    fn new_for_test(sim: Simulation, plan: Plan) -> Self {
+        Self::new_inner(sim, plan, false)
+    }
+
+    fn new_inner(sim: Simulation, plan: Plan, start_prediction: bool) -> Self {
         let mut flight = Flight::new();
         flight.plan = plan;
         flight.central_body = sim.central_body();
+        // M5.7: the application drives the engine/A.S.S. and node execution.
+        flight.auto_execute = false;
         let history = VecDeque::from([HistorySample {
             t: sim.time(),
             pos: sim.state().pos,
@@ -104,9 +132,17 @@ impl GameState {
             status: String::new(),
             history_cap: HISTORY_CAP,
             throttle: 0.0,
-            rcs: false,
+            engine_mode: EngineMode::Main,
+            ass_target: AssTarget::Off,
+            rcs_frame: RcsFrame::LocalOrbital,
+            rcs_keys: [false; 6],
+            auto_burn: None,
+            thrust_dir: None,
+            last_action: String::new(),
         };
-        g.request_prediction();
+        if start_prediction {
+            g.request_prediction();
+        }
         g
     }
 
@@ -201,7 +237,7 @@ impl GameState {
     /// hitching the renderer.  The backlog is dropped at an event/pause.
     pub fn advance(&mut self, real_dt: f64) {
         if self.dead || self.flight.paused {
-            self.update_manual_thrust();
+            self.sim.thrust_off();
             self.poll_prediction();
             self.maybe_request_prediction();
             return;
@@ -210,9 +246,17 @@ impl GameState {
         if rate <= 0.0 {
             return;
         }
-        // Keep burns visible: while a finite burn is running, advance in
-        // real time; otherwise warp-to may jump to the node in one frame.
-        if self.flight.active_burn.is_some() {
+        // Keep real-time propulsion visible: main engine burns, RCS translation
+        // and AUTO BURN run at 1x rather than being skipped by warp.
+        let auto_active = self
+            .auto_burn
+            .as_ref()
+            .is_some_and(|a| a.started || self.sim.time() >= a.ignition_t);
+        let propulsion_active = auto_active
+            || self.throttle > 0.0
+            || self.rcs_keys.iter().any(|k| *k)
+            || self.flight.active_burn.is_some();
+        if propulsion_active {
             rate = 1.0;
         }
         let requested = (real_dt.clamp(0.0, 0.1)) * rate;
@@ -242,10 +286,14 @@ impl GameState {
 
     /// One integration slice; never consumes wall-clock budget itself.
     fn advance_once(&mut self, dt: f64) {
-        let was_burning = self.flight.active_burn.is_some();
+        self.update_propulsion();
         let mut target = self.sim.time() + dt;
         if let Some(wt) = self.flight.warp_target {
-            if self.flight.active_burn.is_none() {
+            let auto_pending = self
+                .auto_burn
+                .as_ref()
+                .is_some_and(|a| !a.started && self.sim.time() < a.ignition_t);
+            if self.flight.active_burn.is_none() && (self.auto_burn.is_none() || auto_pending) {
                 target = target.min(wt);
             }
         }
@@ -266,7 +314,10 @@ impl GameState {
                     self.flight.paused = true;
                 }
                 if let Some(wt) = self.flight.warp_target {
-                    if self.sim.time() >= wt - 1e-6 && self.flight.active_burn.is_none() {
+                    if self.sim.time() >= wt - 1e-6
+                        && self.flight.active_burn.is_none()
+                        && self.auto_burn.is_none()
+                    {
                         self.flight.warp_target = None;
                         self.flight.paused = true;
                         self.prediction_dirty = true;
@@ -284,11 +335,6 @@ impl GameState {
                 self.flight.paused = true;
             }
         }
-        if was_burning && self.flight.active_burn.is_none() {
-            // The burn changed the state; re-anchor the long prediction.
-            self.prediction_dirty = true;
-        }
-        self.update_manual_thrust();
         let st = self.sim.state();
         let p = st.pos;
         if self
@@ -315,30 +361,240 @@ impl GameState {
         }
     }
 
-    fn update_manual_thrust(&mut self) {
-        if self.flight.active_burn.is_some() {
-            return;
+    pub fn ass_direction(&self) -> Option<V3> {
+        let node = self
+            .flight
+            .plan
+            .nodes
+            .iter()
+            .filter(|n| !n.executed && !n.anomalous)
+            .min_by(|a, b| a.burn_time.total_cmp(&b.burn_time))
+            .cloned();
+        steering::resolve_target(&self.sim, self.ass_target, node.as_ref())
+    }
+
+    fn next_node(&self) -> Option<(usize, PlanNode)> {
+        self.flight
+            .plan
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| !n.executed && !n.anomalous)
+            .min_by(|(_, a), (_, b)| a.burn_time.total_cmp(&b.burn_time))
+            .map(|(i, n)| (i, n.clone()))
+    }
+
+    pub fn toggle_engine_mode(&mut self) {
+        if self.auto_burn.is_some() {
+            self.abort_auto("auto burn cancelled");
         }
-        let engine = self.sim.ship_visual().engine_accel();
-        if engine <= 0.0 {
-            return;
-        }
-        if self.throttle > 0.0 {
-            let central = self.sim.central_body();
-            let st = self.sim.state();
-            let v = if central >= 0 {
-                let (_, cv) = self
-                    .sim
-                    .body_state(central, st.t)
-                    .unwrap_or(([0.0; 3], [0.0; 3]));
-                flight::normalize(flight::vsub(st.vel, cv))
-            } else {
-                flight::normalize(st.vel)
-            };
-            self.sim.set_thrust(v, engine * self.throttle, 0.0);
-        } else {
+        self.engine_mode = match self.engine_mode {
+            EngineMode::Main => EngineMode::Rcs,
+            EngineMode::Rcs => EngineMode::Main,
+        };
+        self.throttle = 0.0;
+        self.rcs_keys = [false; 6];
+        self.sim.thrust_off();
+        self.thrust_dir = None;
+        self.last_action = match self.engine_mode {
+            EngineMode::Main => "MAIN ENGINE".to_string(),
+            EngineMode::Rcs => "RCS".to_string(),
+        };
+    }
+
+    pub fn set_ass_target(&mut self, target: AssTarget) {
+        self.ass_target = target;
+        if target.is_off() {
+            self.throttle = 0.0;
             self.sim.thrust_off();
+            self.thrust_dir = None;
+            if self.auto_burn.is_some() {
+                self.abort_auto("A.S.S. off");
+            }
         }
+        self.last_action = ass_label(target);
+    }
+
+    pub fn set_rcs_axis(&mut self, axis: usize, pressed: bool) {
+        if axis < 6 {
+            self.rcs_keys[axis] = pressed;
+        }
+    }
+
+    pub fn set_rcs_frame_display(&mut self, display: bool) {
+        self.rcs_frame = if display {
+            RcsFrame::DisplayFrame
+        } else {
+            RcsFrame::LocalOrbital
+        };
+    }
+
+    /// Warp to the ignition point of the next node (finite burn centered).
+    pub fn warp_to_next(&mut self) {
+        let Some((idx, mut node)) = self.next_node() else {
+            self.status = "no nodes".to_string();
+            return;
+        };
+        self.flight.plan.selected = Some(idx);
+        let dv = if flight::resolve_node(&self.sim, &mut node) {
+            flight::norm(node.resolved_dv)
+        } else {
+            node.dv_magnitude()
+        };
+        let duration = self.sim.ship_visual().burn_duration(dv);
+        let now = self.sim.time();
+        let ignition = (node.burn_time - duration / 2.0).max(now);
+        self.flight.warp_target = Some(ignition);
+        self.flight.paused = false;
+        if self.warp_rate() <= 0.0 {
+            self.adjust_warp(true);
+        }
+        let n = self.warp_rates().len();
+        self.flight.warp_index = (n / 2).max(1).min(n.saturating_sub(1));
+        self.last_action = format!("warp to ignition T+{ignition:.1}s");
+    }
+
+    /// Arm the automatic centered finite burn for the next node.
+    pub fn execute_node(&mut self) {
+        let Some((idx, mut node)) = self.next_node() else {
+            self.status = "no nodes".to_string();
+            return;
+        };
+        if !flight::resolve_node(&self.sim, &mut node) {
+            self.status = "node resolution failed".to_string();
+            return;
+        }
+        let target_dv = flight::norm(node.resolved_dv);
+        let duration = self.sim.ship_visual().burn_duration(target_dv);
+        let now = self.sim.time();
+        let ignition = (node.burn_time - duration / 2.0).max(now);
+        self.flight.plan.selected = Some(idx);
+        self.engine_mode = EngineMode::Main;
+        self.ass_target = AssTarget::Node;
+        self.throttle = 0.0;
+        self.auto_burn = Some(AutoBurn {
+            node_index: idx,
+            ignition_t: ignition,
+            target_dv,
+            start_dv: None,
+            started: false,
+        });
+        self.flight.warp_target = Some(ignition);
+        self.flight.paused = false;
+        if self.warp_rate() <= 0.0 {
+            self.adjust_warp(true);
+        }
+        let n = self.warp_rates().len();
+        self.flight.warp_index = (n / 2).max(1).min(n.saturating_sub(1));
+        self.last_action = format!("AUTO BURN node {} armed", idx + 1);
+    }
+
+    fn abort_auto(&mut self, why: &str) {
+        self.auto_burn = None;
+        self.throttle = 0.0;
+        self.sim.thrust_off();
+        self.thrust_dir = None;
+        self.status = why.to_string();
+    }
+
+    fn finish_auto(&mut self) {
+        if let Some(a) = self.auto_burn.take() {
+            if let Some(n) = self.flight.plan.nodes.get_mut(a.node_index) {
+                n.executed = true;
+            }
+            self.throttle = 0.0;
+            self.sim.thrust_off();
+            self.thrust_dir = None;
+            self.prediction_dirty = true;
+            self.status = "burn complete".to_string();
+            self.last_action = "burn complete".to_string();
+        }
+    }
+
+    /// Resolve and apply the propulsion command for this simulation slice.
+    fn update_propulsion(&mut self) {
+        let now = self.sim.time();
+        if let Some(mut auto) = self.auto_burn.clone() {
+            if now < auto.ignition_t {
+                self.throttle = 0.0;
+                self.sim.thrust_off();
+                return;
+            }
+            let node = self.flight.plan.nodes.get(auto.node_index).cloned();
+            let Some(node) = node else {
+                self.abort_auto("auto burn: node removed");
+                return;
+            };
+            if node.executed {
+                self.abort_auto("auto burn: node already executed");
+                return;
+            }
+            if !auto.started {
+                auto.started = true;
+                auto.start_dv = Some(self.sim.state().dv_used);
+                self.auto_burn = Some(auto.clone());
+            }
+            let dir = if self.ass_target == AssTarget::Node {
+                let mut n = node;
+                if !flight::resolve_node(&self.sim, &mut n) {
+                    self.abort_auto("auto burn: node resolution failed");
+                    return;
+                }
+                flight::normalize(n.resolved_dv)
+            } else {
+                match self.ass_direction() {
+                    Some(d) => d,
+                    None => {
+                        self.abort_auto("auto burn: no thrust direction");
+                        return;
+                    }
+                }
+            };
+            let dv_since = self.sim.state().dv_used - auto.start_dv.unwrap_or(0.0);
+            if dv_since >= auto.target_dv - 0.05 {
+                self.finish_auto();
+                return;
+            }
+            let a_max = self.sim.ship_visual().engine_accel();
+            if a_max <= 0.0 {
+                self.abort_auto("auto burn: no engine");
+                return;
+            }
+            let dv_left = (auto.target_dv - dv_since).max(0.0);
+            let throttle = ((dv_left - 0.05 * a_max) / (0.5 * a_max)).clamp(0.05, 1.0);
+            self.throttle = throttle;
+            self.sim.set_thrust(dir, a_max * throttle, 0.0);
+            self.thrust_dir = Some(dir);
+            return;
+        }
+
+        if self.engine_mode == EngineMode::Rcs {
+            self.throttle = 0.0;
+            if let Some(accel) =
+                steering::rcs_acceleration(&self.sim, self.rcs_frame, &self.frame, self.rcs_keys)
+            {
+                let magnitude = flight::norm(accel);
+                let dir = flight::normalize(accel);
+                self.sim.set_thrust(dir, magnitude, 0.0);
+                self.thrust_dir = Some(dir);
+            } else {
+                self.sim.thrust_off();
+                self.thrust_dir = None;
+            }
+            return;
+        }
+
+        if self.throttle > 0.0 && !self.ass_target.is_off() {
+            if let Some(dir) = self.ass_direction() {
+                let accel = self.sim.ship_visual().engine_accel() * self.throttle;
+                self.sim.set_thrust(dir, accel, 0.0);
+                self.thrust_dir = Some(dir);
+                return;
+            }
+            self.throttle = 0.0;
+        }
+        self.sim.thrust_off();
+        self.thrust_dir = None;
     }
 
     pub fn handle_command(&mut self, cmd: &principia_ui::Command) -> bool {
@@ -403,29 +659,36 @@ impl GameState {
                 true
             }
             principia_ui::Command::WarpToNext => {
-                let now = self.sim.time();
-                if let Some(idx) = self
-                    .flight
-                    .plan
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, n)| !n.executed)
-                    .min_by(|(_, a), (_, b)| a.burn_time.total_cmp(&b.burn_time))
-                    .map(|(i, _)| i)
-                {
-                    let bt = self.flight.plan.nodes[idx].burn_time;
-                    self.flight.plan.selected = Some(idx);
-                    if bt > now {
-                        self.flight.warp_target = Some(bt);
-                        self.flight.paused = false;
-                        if self.warp_rate() <= 0.0 {
-                            self.adjust_warp(true);
-                        }
-                        let n = self.warp_rates().len();
-                        self.flight.warp_index = (n / 2).max(1).min(n.saturating_sub(1));
-                    }
-                }
+                self.warp_to_next();
+                true
+            }
+            principia_ui::Command::ExecuteNode => {
+                self.execute_node();
+                true
+            }
+            principia_ui::Command::ToggleEngineMode => {
+                self.toggle_engine_mode();
+                true
+            }
+            principia_ui::Command::SetAssTarget(target) => {
+                self.set_ass_target(match target {
+                    principia_ui::AssTargetView::Off => AssTarget::Off,
+                    principia_ui::AssTargetView::Prograde => AssTarget::Prograde,
+                    principia_ui::AssTargetView::Retrograde => AssTarget::Retrograde,
+                    principia_ui::AssTargetView::NormalPlus => AssTarget::NormalPlus,
+                    principia_ui::AssTargetView::NormalMinus => AssTarget::NormalMinus,
+                    principia_ui::AssTargetView::RadialPlus => AssTarget::RadialPlus,
+                    principia_ui::AssTargetView::RadialMinus => AssTarget::RadialMinus,
+                    principia_ui::AssTargetView::Node => AssTarget::Node,
+                });
+                true
+            }
+            principia_ui::Command::SetRcsAxis { axis, pressed } => {
+                self.set_rcs_axis(*axis, *pressed);
+                true
+            }
+            principia_ui::Command::SetRcsFrameDisplay(display) => {
+                self.set_rcs_frame_display(*display);
                 true
             }
             principia_ui::Command::SetFrame(frame) => {
@@ -438,10 +701,6 @@ impl GameState {
                     self.throttle = next;
                     self.prediction_dirty = true;
                 }
-                true
-            }
-            principia_ui::Command::ToggleRcs => {
-                self.rcs = !self.rcs;
                 true
             }
             principia_ui::Command::ToggleTrackShip => {
@@ -516,6 +775,26 @@ impl GameState {
             .as_ref()
             .map(|p| p.t_end - p.t_start)
             .unwrap_or(0.0);
+        let ass_dir_opt = self.ass_direction();
+        let (auto_burn, burn_dv_left, burn_progress, ignition_in) = if let Some(a) = &self.auto_burn
+        {
+            let dv_since = a
+                .start_dv
+                .map(|start| (st.dv_used - start).max(0.0))
+                .unwrap_or(0.0);
+            (
+                true,
+                (a.target_dv - dv_since).max(0.0),
+                if a.target_dv > 1e-9 {
+                    (dv_since / a.target_dv).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                a.ignition_t - st.t,
+            )
+        } else {
+            (false, 0.0, 0.0, 0.0)
+        };
         model.game = GameHud {
             time: st.t,
             warp_rate: self.warp_rate(),
@@ -542,10 +821,57 @@ impl GameState {
             dead: self.dead,
             throttle: self.throttle,
             engine_accel: self.sim.ship_visual().engine_accel(),
-            rcs: self.rcs,
+            engine_mode: match self.engine_mode {
+                EngineMode::Main => principia_ui::EngineModeView::Main,
+                EngineMode::Rcs => principia_ui::EngineModeView::Rcs,
+            },
+            ass_target: ass_target_view(self.ass_target),
+            ass_dir: ass_dir_opt.unwrap_or([0.0; 3]),
+            ass_dir_valid: ass_dir_opt.is_some(),
+            auto_burn,
+            burn_dv_left,
+            burn_progress,
+            ignition_in,
+            rcs_axes: self.rcs_keys,
+            rcs_frame_display: self.rcs_frame == RcsFrame::DisplayFrame,
+            rcs_frame_name: match self.rcs_frame {
+                RcsFrame::LocalOrbital => "LOCAL ORBITAL".to_string(),
+                RcsFrame::DisplayFrame => self.frame.clone(),
+            },
+            rcs: self.engine_mode == EngineMode::Rcs,
             track_ship: self.camera.track_ship,
             status: self.status.clone(),
         };
+    }
+}
+
+fn ass_target_view(target: AssTarget) -> principia_ui::AssTargetView {
+    use principia_ui::AssTargetView as V;
+    match target {
+        AssTarget::Off => V::Off,
+        AssTarget::Prograde => V::Prograde,
+        AssTarget::Retrograde => V::Retrograde,
+        AssTarget::NormalPlus => V::NormalPlus,
+        AssTarget::NormalMinus => V::NormalMinus,
+        AssTarget::RadialPlus => V::RadialPlus,
+        AssTarget::RadialMinus => V::RadialMinus,
+        AssTarget::Node => V::Node,
+        _ => V::Off,
+    }
+}
+
+fn ass_label(target: AssTarget) -> String {
+    match target {
+        AssTarget::Off => "OFF".to_string(),
+        AssTarget::Prograde => "PROGRADE".to_string(),
+        AssTarget::Retrograde => "RETROGRADE".to_string(),
+        AssTarget::NormalPlus => "NORMAL+".to_string(),
+        AssTarget::NormalMinus => "NORMAL-".to_string(),
+        AssTarget::RadialPlus => "RADIAL+".to_string(),
+        AssTarget::RadialMinus => "RADIAL-".to_string(),
+        AssTarget::Node => "NODE".to_string(),
+        AssTarget::Target(i) => format!("TARGET {i}"),
+        AssTarget::Custom(_) => "CUSTOM".to_string(),
     }
 }
 
@@ -569,6 +895,45 @@ mod tests {
     }
 
     #[test]
+    fn manual_ass_and_rcs_drive_the_engine() {
+        let Some(root) = data_root() else {
+            eprintln!("skip: data missing");
+            return;
+        };
+        let sim = Simulation::load(&root, Path::new("config/v2/scenario.json")).expect("load");
+        let mut game = GameState::new_for_test(sim, Plan::new());
+        game.flight.paused = false;
+        game.flight.warp_index = 1;
+        game.set_ass_target(AssTarget::Prograde);
+        game.handle_command(&principia_ui::Command::SetThrottle(1.0));
+        let prograde = game.ass_direction().expect("prograde");
+        let dv0 = game.sim.state().dv_used;
+        game.advance(0.1);
+        let dir = game.thrust_dir.expect("thrust");
+        let dot = dir[0] * prograde[0] + dir[1] * prograde[1] + dir[2] * prograde[2];
+        assert!(dot > 0.99, "main engine not prograde: {dot}");
+        assert!(game.sim.state().dv_used > dv0);
+
+        // Switching A.S.S. during a burn changes the thrust direction at once.
+        game.set_ass_target(AssTarget::Retrograde);
+        let retro = game.ass_direction().expect("retrograde");
+        game.advance(0.1);
+        let dir = game.thrust_dir.expect("thrust");
+        let dot = dir[0] * retro[0] + dir[1] * retro[1] + dir[2] * retro[2];
+        assert!(dot > 0.99, "A.S.S. switch did not take effect: {dot}");
+
+        // RCS is translation-only, aligned to the current orbital frame.
+        game.toggle_engine_mode();
+        game.set_rcs_axis(0, true);
+        game.advance(0.1);
+        let dir = game.thrust_dir.expect("rcs thrust");
+        let pro = steering::orbital_basis(&game.sim).expect("basis")[0];
+        let dot = dir[0] * pro[0] + dir[1] * pro[1] + dir[2] * pro[2];
+        assert!(dot > 0.99, "RCS axis not prograde: {dot}");
+        assert!((game.sim.state().dv_used - dv0).abs() > 0.0);
+    }
+
+    #[test]
     fn auto_warp_executes_a_plan_node() {
         let Some(root) = data_root() else {
             eprintln!("skip: data missing");
@@ -583,7 +948,7 @@ mod tests {
             .plan
             .insert(PlanNode::new(node_time, [100.0, 0.0, 0.0]).with_center(central));
         game.flight.plan.selected = Some(0);
-        game.handle_command(&principia_ui::Command::WarpToNext);
+        game.handle_command(&principia_ui::Command::ExecuteNode);
         let mut steps = 0;
         while steps < 2000 && !game.flight.plan.nodes[0].executed {
             game.advance(0.1);

@@ -202,6 +202,9 @@ pub struct Flight {
     pub throttle: f64,
     pub central_body: i32,
     pub frame: String,
+    /// If false, `run_until` only coasts; the application drives the engine,
+    /// A.S.S. and explicit node execution (M5.7).  Defaults to true for M5 tests.
+    pub auto_execute: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -224,6 +227,7 @@ impl Flight {
             throttle: 0.0,
             central_body: -1,
             frame: "HCI".to_string(),
+            auto_execute: true,
         }
     }
 
@@ -303,6 +307,14 @@ fn mark_executed(flight: &mut Flight, index: usize) {
 pub fn run_until(sim: &Simulation, flight: &mut Flight, target: f64) -> SimResult<RunOutcome> {
     let mut out = RunOutcome::default();
     if flight.dead || target <= sim.time() + 1e-9 {
+        return Ok(out);
+    }
+    if !flight.auto_execute {
+        let events = sim.step(target)?;
+        out.events.extend(events.iter().copied());
+        if !events.is_empty() {
+            flight.dead = true;
+        }
         return Ok(out);
     }
     loop {

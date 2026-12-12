@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use principia_data::save::{list_worlds, world_summary};
-use principia_data::Settings;
+use principia_data::{I18n, Settings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -50,9 +50,48 @@ pub enum Command {
     WarpToNext,
     SetFrame(String),
     SetThrottle(f64),
-    ToggleRcs,
+    ToggleEngineMode,
+    SetAssTarget(AssTargetView),
+    SetRcsAxis { axis: usize, pressed: bool },
+    SetRcsFrameDisplay(bool),
+    ExecuteNode,
     ToggleTrackShip,
     BackToTitle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssTargetView {
+    #[default]
+    Off,
+    Prograde,
+    Retrograde,
+    NormalPlus,
+    NormalMinus,
+    RadialPlus,
+    RadialMinus,
+    Node,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EngineModeView {
+    #[default]
+    Main,
+    Rcs,
+}
+
+impl AssTargetView {
+    pub fn label(self, i18n: &I18n) -> String {
+        match self {
+            Self::Off => i18n.text("m57_off"),
+            Self::Prograde => i18n.text("m57_prograde"),
+            Self::Retrograde => i18n.text("m57_retrograde"),
+            Self::NormalPlus => i18n.text("m57_normal_plus"),
+            Self::NormalMinus => i18n.text("m57_normal_minus"),
+            Self::RadialPlus => i18n.text("m57_radial_plus"),
+            Self::RadialMinus => i18n.text("m57_radial_minus"),
+            Self::Node => i18n.text("m57_node"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -87,6 +126,17 @@ pub struct GameHud {
     pub dead: bool,
     pub throttle: f64,
     pub engine_accel: f64,
+    pub engine_mode: EngineModeView,
+    pub ass_target: AssTargetView,
+    pub ass_dir: [f64; 3],
+    pub ass_dir_valid: bool,
+    pub auto_burn: bool,
+    pub burn_dv_left: f64,
+    pub burn_progress: f64,
+    pub ignition_in: f64,
+    pub rcs_axes: [bool; 6],
+    pub rcs_frame_display: bool,
+    pub rcs_frame_name: String,
     pub rcs: bool,
     pub track_ship: bool,
     pub status: String,
@@ -117,6 +167,17 @@ impl Default for GameHud {
             dead: false,
             throttle: 0.0,
             engine_accel: 0.0,
+            engine_mode: EngineModeView::Main,
+            ass_target: AssTargetView::Off,
+            ass_dir: [0.0; 3],
+            ass_dir_valid: false,
+            auto_burn: false,
+            burn_dv_left: 0.0,
+            burn_progress: 0.0,
+            ignition_in: 0.0,
+            rcs_axes: [false; 6],
+            rcs_frame_display: false,
+            rcs_frame_name: String::new(),
             rcs: false,
             track_ship: false,
             status: String::new(),

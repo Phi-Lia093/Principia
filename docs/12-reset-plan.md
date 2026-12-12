@@ -493,12 +493,12 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 - **剩余 polish**：带速度 Hermite（严格误差界）、计划增量重算、独立 sim 线程、点火短 horizon live 预测、持久 VBO。
 - **退出（核心）**：粗轨道 12 点/圈屏幕段 ≤18 px；最高 warp 600 帧 ~86 fps 无 >1 帧 hitch；M4/M5 回归/黄金通过。
 
-### M5.7 · 飞行模型、A.S.S. 与玩法循环（新增）
+### M5.7 · 飞行模型、A.S.S. 与玩法循环（新增；核心完成 2026-12-12）
 
 - **目标**：实现 [20 玩法循环](20-gameplay-loop.md) + [21 A.S.S./推力/点火](21-ass-attitude-flight.md)：节点编辑→warp→A.S.S. 选推力方向→实时有限点火→真实轨道变化→继续规划；支持盲点火、AUTO BURN、手动油门/RCS；**无姿态动力学、无 navball**。
 - **飞行模型**：**无姿态动力学**；C 内核 6-DOF 平移；A.S.S. 只选推力矢量（瞬时切换，点火中也可）；推力沿当前 A.S.S. 方向；恒定质量/无限燃料（v2.0）；有限燃烧居中、点火/关机、节流律；主引擎/RCS 互斥模式，RCS 六向平移（当前坐标系，非船体姿态）；A.S.S. 面板 + burn overlay + HUD 快捷条；**不做 navball**。
-- **子阶段**：a A.S.S. 目标/推力矢量 + 测试；b 主引擎/有限燃烧/AUTO BURN 状态机；c RCS 六向平移 + 模式切换；d A.S.S. 窗口/HUD/节点执行/warp/存档；e 玩法验收场景。
-- **退出**：docs/21 §7 测试通过；基础循环/盲点火/AUTO BURN/RCS 可玩；瞬时方向切换正确；M1/M5 黄金不变；存档/读档一致。
+- **已实现（核心，2026-12-12）**：`sim::steering`（目标/主引擎/RCS 轴）、`Flight.auto_execute=false`、app 手动/AUTO BURN、A.S.S. 浮动面板、Execute node、键盘控制；测试/clippy 通过。
+- **剩余**：M5.5 其余窗口、A.S.S. TARGET/ADVANCED UI、控制状态存档；AUTO BURN 精度/有限燃料 v2.1。
 
 ### M6 · 存档/世界管理/打包（2–3 周）☐
 
@@ -667,9 +667,9 @@ double    pc_sim_time(const pc_sim *s);
 | M3 窗口/UI | ✅ 完成 2026-12-11 | winit/glutin/glow/egui 外壳 + 6 屏幕 + 设置/热键/语言 + 世界管理；真实 GL 截图基准 |
 | M4 渲染/HUD | ✅ 完成 2026-12-11 | astro 参考系（frames 16 行 exact）、glow 渲染器、HUD、真实 GL 截图；~168 fps |
 | M5 飞行/预测 | ✅ 完成 2026-12-11 | 计划节点/居中燃烧/warp-to/预测 worker/HUD；预测↔live ≤515 m；M1 黄金仍通过 |
-| M5.5 UI/HUD 1:1 | ◐ 设计完成 2026-12-11 | 真 Principia 对照文档 18；实现分 a–f 子阶段（M5.7 之后/并行） |
+| M5.5 UI/HUD 1:1 | ◐ 部分实现 2026-12-12 | A.S.S. 面板/引擎/RCS/Execute node 已接入；Main/Orbit/Frame/独立 Flight plan 窗口待做 |
 | M5.6 实时轨迹管线 | ◐ **核心完成 2026-12-12** | 屏幕自适应 Catmull-Rom、12° 采样、单槽 worker、4 ms warp 预算；剩余见 docs/22 §13 |
-| M5.7 A.S.S./玩法 | ☐ 设计完成 2026-12-12 | 设计 docs/20/21；瞬时推力矢量 + 主引擎/RCS + 有限点火 + 节点执行（无姿态/navball） |
+| M5.7 A.S.S./玩法 | ◐ 核心完成 2026-12-12 | A.S.S. 推力矢量、主引擎/RCS、AUTO BURN、Execute node、A.S.S. 面板；剩余见 docs/21 §9 |
 | M6 存档/打包 | ☐ | |
 | M7 旧代码删除 | ☐ | |
 

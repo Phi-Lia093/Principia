@@ -278,7 +278,7 @@
 ### D028 · 玩法循环与飞行模型基线
 
 - **日期**：2026-12-12
-- **状态**：✅ 已采纳（M5.7 设计依据，设计见 [docs/20](20-gameplay-loop.md)）
+- **状态**：✅ 已采纳并核心实现（M5.7，2026-12-12；见 [docs/21 §9](21-ass-attitude-flight.md)）
 - **循环**：PLAN（建/改节点、看预测）→ WARP（warp to node，到点火窗口）→ IGNITION/BURN（A.S.S. 选推力方向、实时有限燃烧、节流）→ CUTOFF（核对轨道）→ 继续规划；支持无节点盲点火。
 - **节点**：中心时刻 + 有限燃烧时长/点火时刻；Prograde/Normal/Radial 与精确 T/N/B 双视图；可拖拽/增删/复制；`Warp to node`、`Execute node`（AUTO BURN）、`A.S.S. NODE`。
 - **飞行模型 v2.0（用户最终确认）**：**无姿态动力学**；C 内核保持 6-DOF 平移；A.S.S. 只选择推力矢量，切换瞬时生效，点火中也可立即改变；推力沿当前 A.S.S. 方向；恒定质量/无限燃料；有限燃烧居中；主引擎/RCS 互斥（R 切换），RCS 只做当前坐标系 3 轴 6 向平移微调（非船体姿态）；**不做 navball**；燃烧 1×。
@@ -302,7 +302,7 @@
 ### D030 · A.S.S. 参考与保留（推力矢量，不是姿态）
 
 - **日期**：2026-12-12
-- **状态**：✅ 已采纳（M5.7，按用户最终约束修订）
+- **状态**：✅ 已采纳并核心实现（M5.7，2026-12-12；A.S.S. 推力矢量/RCS 平移已接入）
 - **决定**：真 Principia 不负责任姿态控制；v2 自建 A.S.S.，但它只是**推力矢量选择器**：点击/快捷键把主引擎推力方向瞬间设为目标方向，无 q/ω/力矩/对齐/误差；点火中切换也立即生效。参考 **MechJeb Smart A.S.S.** 的面板布局/目标模式（删掉其姿态控制律/4 套控制器）和旧项目 7 方向。
 - **RCS（用户最终约束）**：RCS 不改变姿态，只做手动平移微调；WASD+Shift/Ctrl 六向，轴**永远等于当前导航 frame**（默认局部轨道系 prograde/normal/radial；切到 ECI/ECEF 等时轴随之切换），**不是船体姿态**；主引擎/RCS 互斥模式。
 - **navball（用户最终约束）**：**不做**；方向按钮/当前矢量读数只在 A.S.S. 面板内。
@@ -331,7 +331,7 @@
 ## 3. 当前状态（每次会话更新）
 
 - **日期**：2026-12-12
-- **阶段**：**M0–M5 已完成**；**M5.6 实时轨迹/预测管线核心已实现（2026-12-12）**；M5.5/M5.7 设计完成。下一步 **M5.7 A.S.S./玩法**，随后 M5.5，再 M6/M7。
+- **阶段**：**M0–M6 前核心已完成**；M5.6 实时轨迹管线、M5.7 A.S.S./主引擎/RCS/节点执行核心、M5.5 的 A.S.S. 面板已实现；下一步 **M5.5 其余窗口 / M6**。
 - **已完成（M4/M5）**：见 [docs/17](17-m4-m5-report.md)：astro/渲染/HUD、飞行计划/居中燃烧/预测 worker/节点；预测↔live ≤515 m；~126 fps；M1 黄金通过。
 - **本轮（2026-12-12）新增**：
   - clone MechJeb2 @ `2863190`；真 Principia @ `6fbcaa9`。
@@ -341,19 +341,22 @@
   - 计划插入 M5.6（实时管线，核心已实现）/M5.7（A.S.S./玩法）；D028–D030。
   - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
 - **M5.6 实现（2026-12-12）**：屏幕空间自适应 Catmull-Rom 细分、12° 自适应预测采样、单槽 worker、旧预测复用/裁剪、4 ms warp 帧预算/backlog、CLI staging；全工作区测试/clippy 绿；详见 docs/22 §13。剩余：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO。
-- **未开始**：M5.7、M5.5（实现）、M6、M7。
+- **M5.7 核心（2026-12-12）**：`sim::steering` + `Flight.auto_execute` + app 主引擎/RCS/AUTO BURN + A.S.S. 浮动面板 + Execute node + 控制测试；详见 docs/21 §9。
+- **M5.5 部分**：A.S.S./引擎/RCS/Execute 已接入；Main/Orbit/Frame/独立 Flight plan 窗口待做。
+- **未开始**：M5.5 其余窗口、M6、M7。
 
 ## 4. 下一步（下个会话从这里开始）
 
-1. **M5.6 后续 polish（可选，随 M5.7 联动）**：
-   - 曲线换成带速度的 cubic Hermite（现在 Catmull-Rom 已 C¹、屏幕细分）；
-   - 计划增量只重算编辑点之后；
-   - 点火期间短 horizon live 预测；
-   - 独立 sim 线程/持久 VBO（当前 6 ms 帧预算 + 每帧重建已无可见 hitch）。
-2. **M5.7 飞行模型/A.S.S./玩法（docs/20/21）**：
-   - a A.S.S. 推力矢量/目标解析；b 主引擎/有限燃烧/AUTO BURN；c RCS 六向平移/模式；d A.S.S. 窗口/HUD/节点执行/warp/存档；e 玩法验收。
-   - C 内核保持 6-DOF；无姿态状态；每子步按 A.S.S. 方向调用 `pc_sim_set_thrust`，RCS 作为附加加速度；M1/M5 黄金不变。
-3. **M5.5 UI/HUD 1:1**：在 M5.7 数据/面板稳定后接入真 Principia 窗口/文案/单位；A.S.S. 面板作为 v2 extension 保留；不做 navball。
+1. **M5.5 其余窗口（真 Principia 1:1）**：
+   - Main 窗口（history/prediction/target/frame/declutter）；
+   - 独立 Flight plan 窗口（现为 HUD 右侧内嵌）与 BurnEditor 的 frame/actuator/spherical/time-base；
+   - Orbit analysis（intervals/graphs/recurrence）与 Frame selector 树/pin/focus；
+   - 地图 marker caption/declutter/轨迹样式。
+2. **M5.7 polish**：
+   - A.S.S. TARGET/ADVANCED UI；
+   - 控制状态（模式/方向/油门/RCS）随存档保存（M6）；
+   - AUTO BURN 中心时刻/节流精度、有限燃料（v2.1）。
+3. **M5.6 polish**：带速度 Hermite、计划增量、点火短 horizon、独立 sim 线程、持久 VBO。
 4. 之后 M6（存档/世界管理/打包）、M7（清理/tag）。
 5. 任何旧设计（固定 600 s 预测、原始折线、整段重算、纯 UI 油门）如与新设计冲突，以 docs/22/21 为准。
 
@@ -372,3 +375,4 @@
 | 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |
 | 2026-12-12 | **玩法/管线设计**：clone MechJeb2 `2863190`；分析真 Principia 预测管线、MechJeb A.S.S./姿态/节点执行、旧游戏姿态；新增 docs/20 玩法循环、docs/21 A.S.S./飞行模型、docs/22 实时轨迹管线；计划插入 M5.7；D028–D030。 |
 | 2026-12-12 | **M5.6 核心实现**：屏幕空间自适应 Catmull-Rom 轨迹、12° 自适应预测采样、单槽预测 worker、旧预测复用/裁剪、4 ms warp 帧预算；新增 CLI staging；全工作区测试/clippy 绿；剩余项见 docs/22 §13。 |
+| 2026-12-12 | **M5.7 核心实现**：A.S.S. 推力矢量（瞬时切换）、主引擎/RCS 互斥、六向平移、AUTO BURN、Warp/Execute node、A.S.S. 浮动面板；测试/clippy 绿；M5.5 部分完成。 |
