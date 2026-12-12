@@ -877,18 +877,40 @@ fn scene_for_game(game: &GameState, width: u32, height: u32) -> Option<Scene> {
         // coasting orbit, so keep drawing it rather than making the line
         // disappear; once there is any future sample, clip the past.
         let coast_has_future = pred.coast.iter().any(|p| p.t >= st.t);
+        // At extreme warp the orbit shape is unchanged and the worker cannot
+        // keep up; cap the CPU spent transforming/uploading trail samples (the
+        // renderer smooths the coarser polyline).
+        let stride = if game.warp_rate() >= 1.0e5 {
+            pred.coast.len().div_ceil(4096).max(1)
+        } else {
+            1
+        };
+        let len = pred.coast.len();
         scene.prediction = pred
             .coast
             .iter()
-            .filter(|p| !coast_has_future || p.t >= st.t - 1e-6)
-            .map(|p| point_tr(p.pos, p.t))
+            .enumerate()
+            .filter(|(i, p)| {
+                (*i % stride == 0 || *i + 1 == len) && (!coast_has_future || p.t >= st.t - 1e-6)
+            })
+            .map(|(_, p)| point_tr(p.pos, p.t))
             .collect();
         let plan_has_future = pred.plan.iter().any(|p| p.t >= st.t);
+        let plan_stride = if game.warp_rate() >= 1.0e5 {
+            pred.plan.len().div_ceil(4096).max(1)
+        } else {
+            1
+        };
+        let plan_len = pred.plan.len();
         scene.plan_prediction = pred
             .plan
             .iter()
-            .filter(|p| !plan_has_future || p.t >= st.t - 1e-6)
-            .map(|p| point_tr(p.pos, p.t))
+            .enumerate()
+            .filter(|(i, p)| {
+                (*i % plan_stride == 0 || *i + 1 == plan_len)
+                    && (!plan_has_future || p.t >= st.t - 1e-6)
+            })
+            .map(|(_, p)| point_tr(p.pos, p.t))
             .collect();
         for m in &pred.markers {
             scene.markers.push(Marker::new(

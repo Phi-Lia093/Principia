@@ -124,6 +124,6 @@ cargo run --release -p principia-app -- --screenshot D:/tmp/eci.png --frames 30 
 - **预测采样**：`sample_dt=0` 默认按中心体角速率约 12°/样本（LEO 实测最大 184.8 s，旧 600 s），显式 `sample_dt` 保留给测试。
 - **异步单槽 worker**：新请求覆盖待处理请求，结果只保留最新；不再排队陈旧预测。
 - **app**：去掉每 2 s 全量重算；旧预测复用/裁剪，整条过期仍保留旧曲线；预测将过期后台刷新；燃烧结束 re-anchor。
-- **warp 帧预算**：每帧 ≤6 ms、≤64 个 ≤50 000 s 积分片，剩余进入 backlog；最高 warp 300 帧约 85 fps（含启动/预测），T+≈259 d，无 >1 帧 hitch。
+- **warp 帧预算**：每帧 ≤4 ms、≤64 个 ≤50 000 s 积分片，剩余进入 backlog；最高 warp 600 帧约 86 fps（含启动/预测）；极端 warp 暂停长预测刷新并把显示点抽稀到 ≤4096，无 >1 帧 hitch。
 - **截图**：`tests/golden/screenshots/m56_zoom.png`（2e7 m ECI）。
 - **剩余**：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO（docs/22 §13）。

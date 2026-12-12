@@ -360,13 +360,13 @@ sample(t0), sample(t1) → 屏幕点 p0,p1
    - 新预测未就绪时继续画旧预测；过去样本裁剪，**整条都已过期时仍保留旧曲线**（coast 轨道形状仍有效），避免高 warp 时线消失；
    - 预测剩余 <10% 时后台刷新；HUD 显示 `computing`；
    - 燃烧结束自动 re-anchor。
-5. **warp 帧预算（app）**：每帧最多约 **6 ms**、最多 64 个 ≤50 000 s 的积分片；未消化的游戏时间进入 `sim_backlog`，下一帧继续；事件/暂停清空 backlog。高 warp 下 warp 推进速度可能低于标称倍率，但渲染不 hitch。
+5. **warp 帧预算（app）**：每帧最多约 **4 ms**、最多 64 个 ≤50 000 s 的积分片；未消化的游戏时间进入 `sim_backlog`，下一帧继续；事件/暂停清空 backlog。高 warp 下 warp 推进速度可能低于标称倍率，但渲染不 hitch。极端 warp（≥1e5×）不刷新长预测、把显示点抽稀到 ≤4096，避免 worker/变换拖慢渲染。
 6. **CLI staging**：`--camera-dist METRES`、`--warp-index N` 用于截图/性能验证。
 
 **实测**：
 - `cargo test --workspace --all-targets` 全绿；clippy `-D warnings` 全绿。
 - 90 天 LEO 自适应预测约 42k 点，app 启动+预测+截图约 7 s（release）。
-- 最高 warp（1e7）300 帧墙钟 3.5 s（≈85 fps，含启动/预测），T+≈259 d；无 >1 帧 hitch；预测线保留旧曲线并显示 computing。
+- 最高 warp（1e7）600 帧墙钟 6.96 s（≈86 fps，含启动/预测）；无 >1 帧 hitch。极端 warp 下暂停预测刷新并把曲线抽稀到 ≤4096 个 CPU 变换点，保留旧曲线并显示 computing。
 - 截图：`tests/golden/screenshots/m56_zoom.png`（2e7 m，ECI，平滑 LEO 环）。
 
 **本轮未完成的 docs/22 完整目标（后续）**：

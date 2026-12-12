@@ -340,7 +340,7 @@
   - [22 实时轨迹/预测管线](22-realtime-trajectory-pipeline.md)：C¹ Hermite + 屏幕空间自适应重采样 + 异步单槽 + 缓存/裁剪 + 计划增量 + warp/点火；推翻旧全量重算。
   - 计划插入 M5.6（实时管线，核心已实现）/M5.7（A.S.S./玩法）；D028–D030。
   - 研究笔记持久化：`docs/research/{mechjeb-ass,principia-pipeline,old-attitude,principia-ui-real,principia-ui-old}-notes.md`。
-- **M5.6 实现（2026-12-12）**：屏幕空间自适应 Catmull-Rom 细分、12° 自适应预测采样、单槽 worker、旧预测复用/裁剪、6 ms warp 帧预算/backlog、CLI staging；全工作区测试/clippy 绿；详见 docs/22 §13。剩余：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO。
+- **M5.6 实现（2026-12-12）**：屏幕空间自适应 Catmull-Rom 细分、12° 自适应预测采样、单槽 worker、旧预测复用/裁剪、4 ms warp 帧预算/backlog、CLI staging；全工作区测试/clippy 绿；详见 docs/22 §13。剩余：带速度 Hermite、计划增量、独立 sim 线程、点火短 horizon、持久 VBO。
 - **未开始**：M5.7、M5.5（实现）、M6、M7。
 
 ## 4. 下一步（下个会话从这里开始）
@@ -371,4 +371,4 @@
 | 2026-12-11 | **M4/M5 完成**：astro 轨道/参考系、glow 3D 渲染 + HUD、飞行计划/居中燃烧/预测 worker/节点/预测 UI；真实 GL 截图与 168 fps 基准；新增 D022（预测验收）、D023（参考系）、D024（M4/M5 偏差）。 |
 | 2026-12-11 | **UI/轨迹研究**：clone 真 Principia `6fbcaa9`，完成游戏内 UI/HUD 1:1 对照（docs/18）与轨迹平滑设计（docs/19）；插入 M5.5/M5.6；新增 D025（UI 权威）、D026（任务插入）、D027（平滑验收）。 |
 | 2026-12-12 | **玩法/管线设计**：clone MechJeb2 `2863190`；分析真 Principia 预测管线、MechJeb A.S.S./姿态/节点执行、旧游戏姿态；新增 docs/20 玩法循环、docs/21 A.S.S./飞行模型、docs/22 实时轨迹管线；计划插入 M5.7；D028–D030。 |
-| 2026-12-12 | **M5.6 核心实现**：屏幕空间自适应 Catmull-Rom 轨迹、12° 自适应预测采样、单槽预测 worker、旧预测复用/裁剪、6 ms warp 帧预算；新增 CLI staging；全工作区测试/clippy 绿；剩余项见 docs/22 §13。 |
+| 2026-12-12 | **M5.6 核心实现**：屏幕空间自适应 Catmull-Rom 轨迹、12° 自适应预测采样、单槽预测 worker、旧预测复用/裁剪、4 ms warp 帧预算；新增 CLI staging；全工作区测试/clippy 绿；剩余项见 docs/22 §13。 |

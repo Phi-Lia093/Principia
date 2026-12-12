@@ -489,9 +489,9 @@ principia [--data-dir DIR] [--config FILE] [--screenshot PNG] [--selftest]
 ### M5.6 · 实时轨迹/预测管线（新增；**核心完成 2026-12-12**）
 
 - **目标**：同时解决 (a) 任意 frame/缩放/长度下轨迹线平滑、(b) 加速/点火期间预测更新不卡顿、不跳变。设计以 [22-realtime-trajectory-pipeline.md](22-realtime-trajectory-pipeline.md) 为准，[19](19-trail-smoothness.md) 为早期分析。
-- **已实现**：屏幕空间自适应 Catmull-Rom 细分（12 px 段长 / 0.35 px 弦高）、12° 自适应预测采样、单槽 worker（新请求覆盖旧请求）、旧预测复用/裁剪、6 ms warp 帧预算 + backlog、CLI `--camera-dist/--warp-index`；详见 docs/22 §13。
+- **已实现**：屏幕空间自适应 Catmull-Rom 细分（12 px 段长 / 0.35 px 弦高）、12° 自适应预测采样、单槽 worker（新请求覆盖旧请求）、旧预测复用/裁剪、4 ms warp 帧预算 + backlog、CLI `--camera-dist/--warp-index`；详见 docs/22 §13。
 - **剩余 polish**：带速度 Hermite（严格误差界）、计划增量重算、独立 sim 线程、点火短 horizon live 预测、持久 VBO。
-- **退出（核心）**：粗轨道 12 点/圈屏幕段 ≤18 px；高 warp 300 帧 ~85 fps 无 >1 帧 hitch；M4/M5 回归/黄金通过。
+- **退出（核心）**：粗轨道 12 点/圈屏幕段 ≤18 px；最高 warp 600 帧 ~86 fps 无 >1 帧 hitch；M4/M5 回归/黄金通过。
 
 ### M5.7 · 飞行模型、A.S.S. 与玩法循环（新增）
 
@@ -668,7 +668,7 @@ double    pc_sim_time(const pc_sim *s);
 | M4 渲染/HUD | ✅ 完成 2026-12-11 | astro 参考系（frames 16 行 exact）、glow 渲染器、HUD、真实 GL 截图；~168 fps |
 | M5 飞行/预测 | ✅ 完成 2026-12-11 | 计划节点/居中燃烧/warp-to/预测 worker/HUD；预测↔live ≤515 m；M1 黄金仍通过 |
 | M5.5 UI/HUD 1:1 | ◐ 设计完成 2026-12-11 | 真 Principia 对照文档 18；实现分 a–f 子阶段（M5.7 之后/并行） |
-| M5.6 实时轨迹管线 | ◐ **核心完成 2026-12-12** | 屏幕自适应 Catmull-Rom、12° 采样、单槽 worker、6 ms warp 预算；剩余见 docs/22 §13 |
+| M5.6 实时轨迹管线 | ◐ **核心完成 2026-12-12** | 屏幕自适应 Catmull-Rom、12° 采样、单槽 worker、4 ms warp 预算；剩余见 docs/22 §13 |
 | M5.7 A.S.S./玩法 | ☐ 设计完成 2026-12-12 | 设计 docs/20/21；瞬时推力矢量 + 主引擎/RCS + 有限点火 + 节点执行（无姿态/navball） |
 | M6 存档/打包 | ☐ | |
 | M7 旧代码删除 | ☐ | |

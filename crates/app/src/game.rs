@@ -221,7 +221,7 @@ impl GameState {
         }
         self.sim_backlog = (self.sim_backlog + requested).min(1.0e6);
         let start = Instant::now();
-        let budget = std::time::Duration::from_millis(6);
+        let budget = std::time::Duration::from_millis(4);
         let mut chunks = 0;
         while self.sim_backlog > 0.0 && chunks < 64 && start.elapsed() < budget {
             let chunk = self.sim_backlog.min(50_000.0);
